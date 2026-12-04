@@ -558,9 +558,16 @@ class FournisseurDisponible:
     fournisseur à gamme vide et non libre, lui, n'a rien à proposer.
 
     `acces` sont les façons de l'atteindre depuis le poste (#1609). `outille`
-    dit s'il sait conduire un agent outillé (`run_agent`) : un fournisseur qui
-    ne le sait pas reste choisissable, mais les agents ne pourront pas y
-    travailler, et l'écran le dit.
+    dit s'il sait conduire un agent outillé (`run_agent`) : lire et écrire les
+    fichiers du projet, lancer des commandes, monter les serveurs MCP de l'agent,
+    qui ne passent que par ce verbe. Un fournisseur qui ne le sait pas reste
+    choisissable, mais les agents ne pourront pas y travailler, et l'écran le dit.
+    `images` dit s'il sait transmettre une image au modèle
+    (`generate_with_images`, #1757) — l'endpoint juge encore si son modèle la
+    voit. Les deux se lisent sur les verbes que l'adaptateur surcharge, jamais sur
+    une liste : le contrat est que **surcharger un verbe, c'est le servir**. Un
+    adaptateur qui ne sert un verbe que dans certains modes ne le surcharge pas
+    pour le refuser ; il le dit par une capacité de plus.
     """
 
     nom: str
@@ -568,6 +575,7 @@ class FournisseurDisponible:
     modeles_libres: bool = False
     acces: tuple[AccesFournisseur, ...] = ()
     outille: bool = False
+    images: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Réémet la fiche en dict JSON-sérialisable (forme servie par l'API)."""
@@ -577,6 +585,7 @@ class FournisseurDisponible:
             "modeles_libres": self.modeles_libres,
             "acces": [a.to_dict() for a in self.acces],
             "outille": self.outille,
+            "images": self.images,
         }
 
 
@@ -677,6 +686,7 @@ class ModelProvider(ABC):
             modeles_libres=cls.MODELES_LIBRES,
             acces=cls.ACCES,
             outille=cls.run_agent is not ModelProvider.run_agent,
+            images=cls.generate_with_images is not ModelProvider.generate_with_images,
         )
 
     @classmethod

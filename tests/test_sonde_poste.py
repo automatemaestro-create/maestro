@@ -382,6 +382,17 @@ def test_la_route_repond_200_sur_un_poste_nu() -> None:
     assert all(not f["present_ici"] for f in reponse.json()["fournisseurs"])
 
 
+def test_la_route_porte_les_capacites_de_chaque_fournisseur() -> None:
+    # #1757 : l'éditeur d'agent ne peut prévenir que si la route le dit. Les
+    # capacités arrivent avec la fiche du registre, sans que le poste y soit pour
+    # rien : un poste nu les rend comme un poste armé.
+    with TestClient(create_app(sonde_poste=_sonde())) as client:
+        par_nom = {f["nom"]: f for f in client.get("/api/fournisseurs").json()["fournisseurs"]}
+
+    assert (par_nom["claude"]["outille"], par_nom["claude"]["images"]) == (True, True)
+    assert (par_nom["openai"]["outille"], par_nom["openai"]["images"]) == (False, True)
+
+
 def test_le_catalogue_est_la_seule_route_du_sujet() -> None:
     # Le critère 3 en une assertion : la détection *alimente* le catalogue. Une
     # seconde route « ce que le poste a » serait la double source qu'il interdit.

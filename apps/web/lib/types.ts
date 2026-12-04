@@ -1281,7 +1281,8 @@ export type ModeleFournisseur = {
  *
  * `acces` (#1609) sont les chemins par lesquels Maestro sait atteindre ce
  * fournisseur ; `outille` dit s'il fait travailler un agent avec ses outils
- * (lire, écrire, exécuter), ou seulement converser.
+ * (lire, écrire, exécuter, serveurs MCP), ou seulement converser ; `images`
+ * (#1757) dit s'il sait transmettre une image au modèle.
  */
 export type Fournisseur = {
   nom: string;
@@ -1289,6 +1290,7 @@ export type Fournisseur = {
   modeles_libres: boolean;
   acces: AccesFournisseur[];
   outille: boolean;
+  images: boolean;
 };
 
 /**
