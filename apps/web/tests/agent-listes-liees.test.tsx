@@ -62,6 +62,7 @@ const DEUX_FOURNISSEURS: CatalogueFournisseurs = {
       modeles_libres: true,
       acces: [],
       outille: true,
+      images: true,
       supporte: true,
       present_ici: true,
       utilisable_ici: true,
@@ -74,6 +75,7 @@ const DEUX_FOURNISSEURS: CatalogueFournisseurs = {
       modeles_libres: false,
       acces: [],
       outille: false,
+      images: true,
       supporte: true,
       present_ici: false,
       utilisable_ici: false,
@@ -365,5 +367,66 @@ describe("③ l'effort suit le modèle", () => {
     await utilisateur.type(screen.getByLabelText(/^Modèle/), "claude-fable-5");
 
     expect(screen.queryByLabelText(/^Effort/)).toBeNull();
+  });
+});
+
+/**
+ * ④ **ce que le fournisseur sait faire d'un agent** (#1757) : la fiche du
+ * registre porte `outille`, et l'éditeur le dit au moment du choix. Un
+ * fournisseur texte seul reste choisissable — l'écran le dit, avec le badge des
+ * Paramètres, plutôt que de laisser croire qu'un agent y écrira des fichiers. La
+ * phrase parle du fournisseur et ne promet rien du run ni des images, qu'aucun
+ * agent ne reçoit.
+ */
+describe("④ ce que le fournisseur sait faire d'un agent", () => {
+
+  it("ne promet à l'agent ni le run ni les images", async () => {
+    poserFournisseurs(DEUX_FOURNISSEURS);
+    const { utilisateur } = await formulaire();
+
+    for (const nom of ["claude", "local"]) {
+      await utilisateur.selectOptions(screen.getByLabelText(/^Fournisseur/), nom);
+      expect(screen.queryByText(/images/)).toBeNull();
+      expect(screen.queryByText(/Dans un run/)).toBeNull();
+    }
+  });
+
+  it("dit qu'un fournisseur outillé sait faire agir un agent", async () => {
+    poserFournisseurs(DEUX_FOURNISSEURS);
+    const { utilisateur } = await formulaire();
+
+    await utilisateur.selectOptions(screen.getByLabelText(/^Fournisseur/), "claude");
+
+    expect(screen.getByText(/sait faire agir un agent dans le projet/)).toBeTruthy();
+    expect(screen.queryByText("Conversation seulement")).toBeNull();
+  });
+
+  it("dit qu'un fournisseur sans outils ne sait pas faire agir un agent", async () => {
+    poserFournisseurs(DEUX_FOURNISSEURS);
+    const { utilisateur } = await formulaire();
+
+    await utilisateur.selectOptions(screen.getByLabelText(/^Fournisseur/), "local");
+
+    expect(screen.getByText("Conversation seulement")).toBeTruthy();
+    expect(screen.getByText(/ne lit ni n.écrit les fichiers du projet/)).toBeTruthy();
+    expect(screen.queryByText(/sait faire agir un agent dans le projet/)).toBeNull();
+  });
+
+  it("décrit le sélecteur par ce que le fournisseur choisi sait faire", async () => {
+    poserFournisseurs(DEUX_FOURNISSEURS);
+    const { utilisateur } = await formulaire();
+    const champ = screen.getByLabelText(/^Fournisseur/);
+
+    await utilisateur.selectOptions(champ, "local");
+
+    expect(champ).toHaveAccessibleDescription(/ne sait pas faire agir un agent/);
+  });
+
+  it("ne dit rien tant que l'agent suit le défaut de l'exécution", async () => {
+    poserFournisseurs(DEUX_FOURNISSEURS);
+    await formulaire();
+
+    expect(screen.queryByText("Conversation seulement")).toBeNull();
+    expect(screen.queryByText(/sait faire agir un agent dans le projet/)).toBeNull();
   });
 });

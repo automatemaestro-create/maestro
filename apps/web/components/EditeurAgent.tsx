@@ -45,7 +45,7 @@ import {
   IconeAssistant,
   IconePlaybooks,
 } from "@/components/Icones";
-import { Bouton, classesCarte } from "@/components/Primitives";
+import { BadgeEtat, Bouton, classesCarte } from "@/components/Primitives";
 import {
   CHEMIN_CREATION_AGENT,
   cheminOnglet,
@@ -448,6 +448,51 @@ function ResumeDuPoste({
   );
 }
 
+/**
+ * Ce que le fournisseur choisi sait faire d'un agent (#1757), lu sur sa fiche
+ * (`outille`) — jamais une liste du front. Un fournisseur sans outils reste
+ * choisissable : l'écran le dit au moment du choix, avec le badge de
+ * *Paramètres › Fournisseurs*, plutôt que de laisser croire qu'un agent y
+ * écrira des fichiers.
+ *
+ * La phrase parle du **fournisseur**, jamais de ce que fera le run : quel
+ * fournisseur exécute l'agent se décide à l'exécution (#1758), et le repli d'une
+ * tâche d'action sur un fournisseur sans outils aussi (#1759). `images` n'y
+ * figure pas : aucune image n'est montrée à un agent, seul le fournisseur du
+ * poste lit celles des sources d'un objectif. Rien sans fournisseur nommé :
+ * « défaut de l'exécution » dépend du poste, que la carte des Paramètres dit.
+ */
+function CapacitesDuFournisseur({
+  fournisseur,
+  id,
+}: {
+  fournisseur: FournisseurCatalogue | null;
+  id: string;
+}) {
+  if (!fournisseur) return null;
+  return (
+    <div id={id} className={"flex flex-wrap items-center gap-2 " + CLASSE_ANNEXE}>
+      {fournisseur.outille ? (
+        <p>
+          « {fournisseur.nom} » sait faire agir un agent dans le projet : lire
+          et écrire ses fichiers, lancer des commandes et ses serveurs MCP.
+        </p>
+      ) : (
+        <>
+          <BadgeEtat ton="attention" contour>
+            Conversation seulement
+          </BadgeEtat>
+          <p>
+            « {fournisseur.nom} » ne sait pas faire agir un agent : sans outils,
+            il ne lit ni n&apos;écrit les fichiers du projet et ne lance ni
+            commande ni serveur MCP.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Au-delà, le signalement se compte au lieu de se dérouler ligne à ligne. */
 const INEDITES_NOMMEES = 5;
 
@@ -589,8 +634,15 @@ function ChampsDuModele({
   const prefixe = useId();
   const idModeles = `${prefixe}-modeles`;
   const idPoste = `${prefixe}-poste`;
+  const idCapacites = `${prefixe}-capacites`;
 
   const fournisseur = fournisseurDe(catalogue, champs.fournisseur);
+  // Le sélecteur de fournisseur est décrit par le poste ET par ce que le
+  // fournisseur choisi sait faire : un lecteur d'écran l'entend au moment du choix.
+  const descriptionFournisseur =
+    [catalogue ? idPoste : "", fournisseur ? idCapacites : ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const modeles = modelesOfferts(catalogue, champs.fournisseur);
   const efforts = effortsDe(catalogue, champs.fournisseur, champs.modele);
   // Gamme **fermée** : le champ devient un `<select>`, rien d'autre n'étant
@@ -670,7 +722,7 @@ function ChampsDuModele({
             value={champs.fournisseur}
             onChange={(e) => changerFournisseur(e.target.value)}
             disabled={desactive}
-            aria-describedby={catalogue ? idPoste : undefined}
+            aria-describedby={descriptionFournisseur}
             className={CLASSE_CHAMP + " font-mono"}
           >
             {/* Le défaut légitime, offert explicitement (note du ticket) : un
@@ -783,6 +835,7 @@ function ChampsDuModele({
           {invalidation.texte}
         </p>
       )}
+      <CapacitesDuFournisseur fournisseur={fournisseur} id={idCapacites} />
       <ResumeDuPoste catalogue={catalogue} id={idPoste} />
     </div>
   );

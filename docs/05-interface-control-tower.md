@@ -1113,6 +1113,16 @@ plus composer une configuration qui n'existe pas*.
   qui est un choix légitime et non un trou : l'agent suit alors le **fournisseur par
   défaut du poste**, choisi et éprouvé dans *Paramètres › Fournisseurs* (§6.4quater,
   #1609).
+- **Ce que le fournisseur choisi sait faire d'un agent** se dit sous les champs,
+  dès qu'un fournisseur est nommé (#1757), lu sur sa fiche (`outille`) : un
+  fournisseur outillé sait faire agir un agent dans le projet (fichiers, commandes,
+  serveurs MCP) ; un fournisseur sans outils porte le badge « Conversation
+  seulement » des Paramètres et la phrase qui dit qu'il ne lit ni n'écrit les
+  fichiers du projet. La phrase parle du **fournisseur**, jamais de ce que fera le
+  run : quel fournisseur exécute l'agent et ce que devient une tâche d'action sur un
+  fournisseur sans outils se décident à l'exécution (#1758, #1759). Le champ
+  `images` de la fiche n'y figure pas : aucune image n'est montrée à un agent. Rien
+  ne s'affiche sur « défaut de l'exécution », que la carte des Paramètres décrit.
 - **Le modèle** n'offre que la gamme du fournisseur retenu. Une gamme **fermée**
   (`modeles_libres: false`) donne un `<select>` ; une gamme **libre** — le cas de
   Claude, dont la liste propose sans interdire — donne un champ de saisie à
@@ -5455,8 +5465,12 @@ fournisseur au registre suffit à l'y faire apparaître.
       "modeles_ici": ["qwen2.5:3b"],         // ce que ce poste sert, distinct de `modeles`
       "constats": [ /* ce que la sonde a vu, sans aucune valeur de secret */ ],
       "acces": [ /* les façons de l'atteindre d'ici (#1609, §6.4quater) */ ],
-      "outille": true                        // sait conduire un agent outillé (`run_agent`) ;
+      "outille": true,                       // sait conduire un agent outillé (`run_agent`) :
+                                             // fichiers, commandes, serveurs MCP ;
                                              // faux : conversation seulement, et l'écran le dit
+      "images": true                         // sait transmettre une image au modèle
+                                             // (`generate_with_images`, #1757) ;
+                                             // l'endpoint juge s'il la voit
     }
   ],
   "hors_registre": ["cli:gemini"],           // vu sur le poste, non supporté — montré, jamais proposé

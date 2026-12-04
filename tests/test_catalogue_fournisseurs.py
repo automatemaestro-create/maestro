@@ -252,14 +252,57 @@ def test_un_modele_sans_libelle_se_nomme_par_son_identifiant():
 def test_la_fiche_servie_porte_ses_cles_meme_a_gamme_vide():
     # Les clés ne dépendent pas du contenu : un client n'a jamais à les deviner.
     # `acces` et `outille` (#1609) sont présents même vides : aucun accès déclaré,
-    # et un fournisseur qui converse sans outils d'agent.
+    # et un fournisseur qui converse sans outils d'agent. `images` (#1757) de même :
+    # un fournisseur qui ne déclare rien ne voit pas les images.
     assert FournisseurDisponible("vide").to_dict() == {
         "nom": "vide",
         "modeles": [],
         "modeles_libres": False,
         "acces": [],
         "outille": False,
+        "images": False,
     }
+
+
+class VoitSansAgir(ModelProvider):
+    """Fournisseur qui montre des images au modèle sans conduire d'agent outillé."""
+
+    name = "voit-sans-agir"
+
+    def supports(self, model: str) -> bool:
+        return True
+
+    async def generate(self, prompt, *, model, system_prompt=None):
+        return ""
+
+    async def generate_with_images(self, prompt, *, images, model, system_prompt=None):
+        return ""
+
+
+def test_les_capacites_se_lisent_sur_l_adaptateur():
+    # #1757 : la fiche dit ce que l'adaptateur SERT, lu sur ses verbes surchargés —
+    # jamais une liste recopiée. Claude agit et voit ; le compatible OpenAI voit
+    # (#1163) mais ne conduit pas d'agent outillé ; un fournisseur qui ne surcharge
+    # rien ne sait ni l'un ni l'autre.
+    claude = ClaudeProvider.catalogue()
+    assert (claude.outille, claude.images) == (True, True)
+    openai = OpenAICompatProvider.catalogue()
+    assert (openai.outille, openai.images) == (False, True)
+    constant = ConstantProvider.catalogue()
+    assert (constant.outille, constant.images) == (False, False)
+    # Les deux capacités sont indépendantes : voir n'implique pas agir.
+    voit = VoitSansAgir.catalogue()
+    assert (voit.outille, voit.images) == (False, True)
+
+
+def test_les_capacites_atteignent_le_catalogue_servi(registre_restaure):
+    register(VoitSansAgir.name, VoitSansAgir)
+
+    fiche = _fiche(catalogue_fournisseurs(), VoitSansAgir.name)
+
+    assert fiche is not None
+    assert fiche.to_dict()["images"] is True
+    assert fiche.to_dict()["outille"] is False
 
 
 def test_la_fiche_de_claude_est_serialisable_telle_quelle():

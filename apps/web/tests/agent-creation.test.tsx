@@ -160,6 +160,7 @@ describe("① la création aboutit et mène à la fiche née", () => {
           modeles_libres: true,
           acces: [],
           outille: true,
+          images: true,
           supporte: true,
           present_ici: true,
           utilisable_ici: true,
