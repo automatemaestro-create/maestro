@@ -92,6 +92,7 @@ import {
   IconeAgent,
   IconeArbitrage,
   IconeChrono,
+  IconeFichier,
   IconeGraphe,
   IconePuce,
   IconeStatutAssignee,
@@ -1058,6 +1059,7 @@ function NoeudCarte({
           ...APPARENCE[etat],
           libelle: libelleStatut(VERIFICATION_TEXT_TO_REPORT),
           ton: "info" as const,
+          icone: IconeFichier,
         }
       : APPARENCE[etat];
   const nom = noeud.titre || noeud.id;
