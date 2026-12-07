@@ -216,6 +216,11 @@ class OpenAICompatProvider(ModelProvider):
         """`cle` quand une clé est posée, `local` sinon — ce dialecte n'a pas d'autre accès."""
         return "cle" if settings.openai_api_key else "local"
 
+    @classmethod
+    def configure(cls, settings: Settings) -> bool:
+        """Une clé ou une adresse posée : sans elles, rien ne désigne l'endpoint (#1758)."""
+        return bool(settings.openai_api_key) or settings.openai_base_url != DEFAULT_BASE_URL
+
     async def eprouver(self, model: str) -> Epreuve:
         """Un tour de chat completions, et le motif de son échec lu dans les champs typés (#1609).
 

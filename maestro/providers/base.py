@@ -698,6 +698,17 @@ class ModelProvider(ABC):
         """
         return None
 
+    @classmethod
+    def configure(cls, settings: Settings) -> bool:
+        """Ces réglages donnent-ils à ce fournisseur un accès renseigné (#1758) ?
+
+        C'est ce qui refuse, avant l'exécution, un agent confié à un fournisseur que
+        le poste n'atteint pas. Vrai par défaut : un fournisseur dont la
+        construction suffit à dire l'accès (une clé manquante y lève `ConfigError`)
+        n'a rien à ajouter.
+        """
+        return True
+
     async def eprouver(self, model: str) -> Epreuve:
         """Demande une réponse au modèle, et dit pourquoi elle n'est pas venue (#1609).
 

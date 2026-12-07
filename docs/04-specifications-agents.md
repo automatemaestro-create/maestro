@@ -186,7 +186,7 @@ avec les gabarits — c'est son repli de câblage (`catalogue_hors_projet`) : `m
 c'en est le complément — il n'y a pas d'équipe où chercher. Dans un projet, en revanche, il y en a
 une : une équipe **vide** y laisse la tâche « à assigner » plutôt que de retomber ici.
 
-> **Le défaut est la dernière version d'Opus, pour tous** (#1270) : le Chef de projet, chaque gabarit et tout agent qu'aucun réglage ne fixe — un agent écrit par une validation d'équipe ne porte pas de modèle, il suit ce défaut à l'exécution. Rien ne l'écrit en dur : il se lit dans [`maestro/providers/familles-claude.tsv`](../maestro/providers/familles-claude.tsv), la source que les runs `/orchestrate` lisent aussi (#1269), et le choix du modèle d'un agent y prend sa gamme (la dernière version de chaque famille). Une nouvelle version sort : on change la ligne de sa famille, et tout le produit y passe. Le classifieur du routage reste sur Haiku, sa dernière version, par le même fichier : il route, il ne fait pas le travail. Un réglage l'emporte toujours — le modèle d'un agent, sa surcharge, `ANTHROPIC_MODEL` pour le Chef de projet (un nom de famille comme `opus` s'y résout, un identifiant complet épingle une version), `MAESTRO_MODEL` pour tous. Le CLI qu'embarque `claude-agent-sdk` doit servir ces modèles : `pyproject.toml` en pose le plancher (0.2.158, CLI 2.1.280, qu'exige Opus 5.5).
+> **Le défaut est la dernière version d'Opus, pour tous** (#1270) : le Chef de projet, chaque gabarit et tout agent qu'aucun réglage ne fixe — un agent écrit par une validation d'équipe ne porte pas de modèle, il suit ce défaut à l'exécution. Rien ne l'écrit en dur : il se lit dans [`maestro/providers/familles-claude.tsv`](../maestro/providers/familles-claude.tsv), la source que les runs `/orchestrate` lisent aussi (#1269), et le choix du modèle d'un agent y prend sa gamme (la dernière version de chaque famille). Une nouvelle version sort : on change la ligne de sa famille, et tout le produit y passe. Le classifieur du routage reste sur Haiku, sa dernière version, par le même fichier : il route, il ne fait pas le travail. Un réglage l'emporte toujours — le modèle d'un agent, sa surcharge, `ANTHROPIC_MODEL` pour le Chef de projet (un nom de famille comme `opus` s'y résout, un identifiant complet épingle une version), `MAESTRO_MODEL` pour tout agent qui ne choisit pas le sien (#1758). Le CLI qu'embarque `claude-agent-sdk` doit servir ces modèles : `pyproject.toml` en pose le plancher (0.2.158, CLI 2.1.280, qu'exige Opus 5.5).
 >
 > **Le fournisseur est configurable par agent** (voir §4 et [stack §2](./02-stack-technique.md)). Les modèles ci-dessus sont le **défaut Claude** ; on peut affecter à chaque agent un autre fournisseur/modèle (OpenAI, Google, ouvert/local) **sans changer son rôle ni son playbook** — c'est l'objet de la couche d'abstraction.
 
@@ -303,15 +303,35 @@ table de cinq noms, il le **dérive de la fiche** de l'agent routé
 espace de travail d'un **cadre générique** quand le code n'en déclare pas de propre pour
 ce rôle, autorisations (#110) et serveurs MCP (#104) déjà indexés par nom d'agent. Le
 playbook d'une fiche reçoit en plus le **cadre d'exécution** (`{{cadre}}`), sans quoi
-l'agent répondrait en texte avec des outils dans les mains. Reste pour la suite
-l'**exécution multi-fournisseurs** (le champ `fournisseur` est déclaratif, le moteur
-exécute sur `MAESTRO_PROVIDER`).
+l'agent répondrait en texte avec des outils dans les mains.
 
-> ⚠ **Renversé le 2026-09-24** ([docs/44](./44-decision-maestro-possede-ses-contrats.md)), à la
-> demande de la personne : *« Maestro est indépendant du modèle et des outils externes. »* Le
-> `fournisseur` d'un agent n'est plus déclaratif. Il est honoré à l'exécution, ou le run dit pourquoi
-> il ne peut pas l'être (#1306). Un agent travaille avec tout fournisseur qui sait appeler des
-> outils (#1307). Ce paragraphe décrit l'état **présent** jusqu'à ce que ces tickets le réécrivent.
+**Le fournisseur et le modèle choisis pour un agent sont ceux qui l'exécutent** (#1758,
+[docs/44](./44-decision-maestro-possede-ses-contrats.md)). Avant chaque tâche,
+l'exécuteur résout ce qui la fera tourner
+(`maestro.providers.factory.executant_de_l_agent`) :
+
+- un agent qui ne choisit **rien** suit le run : le fournisseur du poste
+  (`MAESTRO_PROVIDER` ou *Paramètres › Fournisseurs*) et son modèle (`MAESTRO_MODEL`,
+  à défaut celui des exécutants) ;
+- un **fournisseur choisi** est construit sur les réglages du poste, avec les mêmes
+  accès que le fournisseur du run ;
+- un **modèle choisi** est demandé tel quel, et `MAESTRO_MODEL` ne le recouvre jamais :
+  ce réglage est un défaut, pas une bascule qui écrase les choix ;
+- un fournisseur choisi **sans modèle** prend son propre défaut. Seul Claude en a un ;
+  ailleurs il faut nommer le modèle.
+
+Un choix qui ne peut pas servir **échoue la tâche avant l'exécution**, sans appel de
+modèle, avec un motif qui dit quoi corriger : un modèle que le fournisseur ne sert pas
+(`ModelProvider.supports`), un fournisseur inconnu, un fournisseur sans accès renseigné
+sur le poste (`ModelProvider.configure`, par exemple un endpoint compatible OpenAI sans
+adresse ni clé) ou dont la configuration est refusée. L'échec n'est pas relancé :
+c'est un réglage à corriger, et le run le soumet à la personne. Un fournisseur
+compatible OpenAI accepte tout nom de modèle, puisque son endpoint fait foi : un nom
+qu'il ne connaît pas est refusé par l'endpoint lui-même, pendant la tâche.
+
+Un fournisseur qui ne sait pas conduire un agent outillé garde, pour l'instant, le
+repli sur un livrable texte (#1759 dira ce repli avant l'exécution), et un agent ne
+travaille avec des outils que sur un fournisseur qui en sert (#1307).
 
 ### 4.1 Régler un agent du code sans le dupliquer (#259)
 
@@ -337,12 +357,13 @@ supprime** (il disparaît). Les deux gestes ne se confondent pas, et l'API refus
 chacun sur l'objet de l'autre. Un agent personnalisé ne se surcharge pas non
 plus : sa définition *est* son réglage, et s'édite par `PUT /api/catalogue/{nom}`.
 
-`MAESTRO_MODEL` (#69) prime sur une surcharge de modèle, comme il prime sur celui
-d'un agent personnalisé — c'est une bascule globale — mais ne touche pas à
-l'effort. Et comme partout, aucun des trois réglages n'est confronté à ce que le
-fournisseur admet au moment de l'écriture : le tri se fait à l'exécution, qui
-ignore sans erreur (`ModelProvider.effort_admis`) — une gamme qui bouge ne doit
-pas rendre invalide une surcharge écrite hier.
+Le fournisseur et le modèle d'une surcharge sont des choix, honorés à l'exécution
+comme ceux d'un agent personnalisé (#1758) : `MAESTRO_MODEL` (#69) ne vaut que pour
+un modèle non surchargé, et ne touche pas à l'effort. Aucun des trois réglages n'est
+confronté à ce que le fournisseur admet au moment de l'écriture : une gamme qui bouge
+ne doit pas rendre invalide une surcharge écrite hier. Le tri se fait à l'exécution,
+qui ignore un effort non admis (`ModelProvider.effort_admis`) et refuse, avec un
+motif, un fournisseur ou un modèle qui ne peut pas servir (§4).
 
 ### 4.2 Un playbook s'écrit à un seul endroit (#259)
 

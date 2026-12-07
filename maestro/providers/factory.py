@@ -144,3 +144,100 @@ def modele_du_canal(defaut_claude: str, fournisseur: ModelProvider) -> str:
             "servi par votre endpoint."
         )
     return defaut_claude
+
+
+class ReglageAgentRefuse(ValueError):
+    """Le fournisseur ou le modèle choisi pour un agent ne peut pas l'exécuter (#1758).
+
+    Levée **avant** l'exécution, sans aucun appel de modèle : le message est le
+    motif que la personne lit, et il dit quoi corriger. Ce n'est pas un aléa — le
+    rejouer à l'identique rendrait le même refus.
+    """
+
+
+def executant_de_l_agent(
+    fournisseur_du_run: ModelProvider,
+    *,
+    fournisseur: str | None,
+    modele: str,
+    modele_choisi: bool,
+    reglages: Callable[[], Settings] = load_settings,
+) -> tuple[ModelProvider, str]:
+    """Le fournisseur et le modèle qui exécutent un agent, ou `ReglageAgentRefuse` (#1758).
+
+    Un réglage posé sur l'agent l'emporte ; le réglage du run n'est qu'un défaut :
+
+    - **sans fournisseur choisi** (ou le fournisseur du run lui-même), c'est
+      `fournisseur_du_run` qui exécute, tel qu'il a été câblé ;
+    - **un autre fournisseur** est construit par sa fabrique, sur les réglages du
+      poste relus maintenant (`reglages`) — comme le fournisseur du run, avec les
+      mêmes accès et la même isolation. Un nom que la fabrique ne connaît pas, une
+      configuration qu'elle refuse (`ConfigError`) ou un fournisseur qui n'a aucun
+      accès renseigné (`ModelProvider.configure`) sont refusés.
+
+    Le modèle : `modele` quand il est **choisi** (`modele_choisi`) — et refusé si le
+    fournisseur retenu ne le sert pas (`supports`) ; sinon le défaut du run quand
+    c'est le fournisseur du run qui exécute (`modele`, déjà résolu comme avant), et
+    pour un autre fournisseur son propre défaut — seul Claude en a un, les autres
+    demandent qu'on nomme un modèle.
+
+    Le registre (`maestro.providers.registry.resolve_provider`) tient la même règle
+    pour un `ModelSpec` muni de ses seuls `Credentials` ; l'exécution passe par la
+    fabrique parce qu'un fournisseur de run se dérive de **toute** la configuration
+    (isolation, bornes d'arbitrage, dossier du CLI), pas seulement de ses secrets.
+    """
+    nom = (fournisseur or "").strip()
+    if not nom or nom == fournisseur_du_run.name:
+        executant = fournisseur_du_run
+    else:
+        executant = _fournisseur_de_l_agent(nom, reglages)
+    if modele_choisi:
+        if not executant.supports(modele):
+            raise ReglageAgentRefuse(
+                f"Le fournisseur {executant.name!r} ne sert pas le modèle {modele!r} "
+                "choisi pour cet agent. Choisissez un modèle de sa gamme dans "
+                "l'éditeur de l'agent."
+            )
+        return executant, modele
+    if executant is fournisseur_du_run:
+        return executant, modele
+    if executant.name == ClaudeProvider.name:
+        return executant, _lus(reglages).anthropic_model
+    raise ReglageAgentRefuse(
+        f"Aucun modèle n'est choisi pour cet agent, et le fournisseur {nom!r} n'a pas "
+        "de modèle par défaut. Nommez un modèle servi par son endpoint dans l'éditeur "
+        "de l'agent."
+    )
+
+
+def _fournisseur_de_l_agent(nom: str, reglages: Callable[[], Settings]) -> ModelProvider:
+    """Le fournisseur `nom`, construit sur les réglages du poste — ou le motif du refus."""
+    try:
+        fabrique = _FABRIQUES[nom]
+    except KeyError:
+        connus = ", ".join(sorted(_FABRIQUES))
+        raise ReglageAgentRefuse(
+            f"Le fournisseur {nom!r} choisi pour cet agent n'existe pas. "
+            f"Fournisseurs disponibles : {connus}."
+        ) from None
+    settings = _lus(reglages)
+    if not _CLASSES[nom].configure(settings):
+        raise ReglageAgentRefuse(
+            f"Le fournisseur {nom!r} choisi pour cet agent n'est pas configuré sur ce "
+            "poste. Renseignez son accès dans les Paramètres, ou choisissez un autre "
+            "fournisseur."
+        )
+    try:
+        return fabrique(settings)
+    except ConfigError as exc:
+        raise ReglageAgentRefuse(
+            f"Le fournisseur {nom!r} choisi pour cet agent n'est pas configuré : {exc}"
+        ) from exc
+
+
+def _lus(reglages: Callable[[], Settings]) -> Settings:
+    """Les réglages du poste — une configuration illisible est un refus, pas une panne."""
+    try:
+        return reglages()
+    except ConfigError as exc:
+        raise ReglageAgentRefuse(f"Les réglages du poste sont illisibles : {exc}") from exc

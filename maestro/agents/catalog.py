@@ -53,6 +53,12 @@ class Agent:
     valeur que le fournisseur retenu n'admet pas est **ignorée sans erreur**
     (`ModelProvider.effort_admis`), un effort étant un conseil de dépense et
     jamais une condition d'exécution.
+
+    `fournisseur` et `modele_choisi` (#1758) disent ce qui a été **choisi** pour
+    l'agent, et que l'exécution honore (`maestro.providers.factory.executant_de_l_agent`) :
+    `fournisseur` à None suit le fournisseur du run ; `modele_choisi` dit que `modele`
+    est un choix posé sur l'agent, et non le défaut du run. Un choix est vérifié avant
+    l'exécution et refusé avec un motif ; un défaut ne l'est pas.
     """
 
     nom: str
@@ -61,6 +67,8 @@ class Agent:
     modele: str
     prompt_systeme: str
     effort: str | None = None
+    fournisseur: str | None = None
+    modele_choisi: bool = False
 
     def couverture(self, competences_requises: frozenset[str]) -> int:
         """Nombre de compétences requises que cet agent possède (score de routage)."""

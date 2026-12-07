@@ -56,8 +56,9 @@ ce qu'il fait, pour qui, et comment l'essayer."
 > l'emportent sur l'écran, qui le dit. Un run en ligne de commande lit le choix de l'écran
 > comme la Control Tower.
 
-`MAESTRO_MODEL` (requis hors Claude) impose le modèle unique à l'orchestrateur **et**
-aux exécutants ; le fournisseur ne sachant pas exécuter d'agent outillé, chaque rôle
+`MAESTRO_MODEL` (requis hors Claude) donne son modèle à l'orchestrateur **et** aux
+exécutants qui n'en choisissent pas (un agent qui choisit son fournisseur ou son modèle
+s'exécute sur ce choix, #1758) ; le fournisseur ne sachant pas exécuter d'agent outillé, chaque rôle
 retombe automatiquement sur son **livrable texte** (`UnsupportedCapability` → repli
 prévu du moteur, [executor](../maestro/engine/executor.py)) — sans erreur ni code
 spécifique.

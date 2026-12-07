@@ -123,15 +123,15 @@ class AgentDefinition:
     """La définition persistée d'un agent personnalisé — l'entité AGENT (docs/03).
 
     `playbook` porte les instructions du rôle (le prompt système d'exécution,
-    docs/04 §1) ; `modele` le modèle conseillé (None : le modèle par défaut des
-    exécutants) ; `fournisseur` est **déclaratif au POC** — le moteur exécute sur
-    un fournisseur unique (`MAESTRO_PROVIDER`), le champ prépare l'exécution
-    multi-fournisseurs sans la promettre. `cree_le`/`modifie_le` sont posés par
-    le dépôt à l'écriture (ISO 8601, UTC).
+    docs/04 §1) ; `modele` et `fournisseur` le modèle et le fournisseur choisis
+    pour l'agent, que l'exécution honore (#1758) — None : ceux du run. Un choix
+    que le fournisseur ne sert pas est refusé avant l'exécution, avec un motif
+    (`maestro.providers.factory.executant_de_l_agent`). `cree_le`/`modifie_le`
+    sont posés par le dépôt à l'écriture (ISO 8601, UTC).
 
     `effort` (#253) est le troisième réglage de modèle, à côté de `fournisseur`
-    et `modele` — et lui, contrairement au fournisseur, **atteint l'exécution**
-    (`Agent.effort`, puis la frontière). Il est stocké **tel qu'il a été posé**,
+    et `modele`, et il atteint l'exécution comme eux (`Agent.effort`, puis la
+    frontière). Il est stocké **tel qu'il a été posé**,
     sans confrontation à ce que le fournisseur admet : le dépôt ne connaît aucun
     fournisseur, et un catalogue qui bouge (modèle changé, gamme élargie) ne doit
     pas rendre invalide une définition écrite hier. Le tri se fait à
@@ -151,19 +151,20 @@ class AgentDefinition:
     def to_agent(self, modele_impose: str | None = None) -> Agent:
         """La définition muée en `Agent` du catalogue, routable et exécutable.
 
-        `modele_impose` (#69, `MAESTRO_MODEL`) prime sur le modèle de la
-        définition — même bascule globale que pour les gabarits du code. Elle ne
-        touche **pas** à l'effort (#253) : `MAESTRO_MODEL` bascule le modèle, et
-        un effort n'est pas un modèle — l'écraser au passage retirerait en silence
-        un réglage que personne n'a demandé de retirer.
+        `modele_impose` (#69, `MAESTRO_MODEL`) est le **défaut** du run : il vaut
+        pour la définition qui ne choisit pas de modèle, jamais à la place d'un
+        modèle choisi (#1758). Il ne touche pas à l'effort (#253) : un effort
+        n'est pas un modèle.
         """
         return Agent(
             nom=self.nom,
             role=self.role,
             competences=frozenset(self.competences),
-            modele=modele_impose or self.modele or MODELE_EXECUTANT_DEFAUT,
+            modele=self.modele or modele_impose or MODELE_EXECUTANT_DEFAUT,
             prompt_systeme=self.playbook,
             effort=self.effort,
+            fournisseur=self.fournisseur,
+            modele_choisi=self.modele is not None,
         )
 
     def to_dict(self, *, avec_playbook: bool = True) -> dict[str, Any]:
@@ -214,12 +215,12 @@ class SurchargeAgent:
     réglage vide : c'est un réglage **hérité**, que `herite()` nomme pour que l'UI
     puisse le marquer comme tel plutôt que de le faire deviner.
 
-    `fournisseur` est déclaratif au POC, comme sur une définition personnalisée
-    (le moteur exécute sur `MAESTRO_PROVIDER`) ; `modele` et `effort`, eux,
-    atteignent l'exécution par `catalogue()`. Aucun des trois n'est confronté à ce
-    que le fournisseur admet : le dépôt ne connaît aucun fournisseur, et une gamme
-    qui bouge ne doit pas rendre invalide une surcharge écrite hier — c'est la
-    frontière qui trie, en ignorant sans erreur (même règle qu'`AgentDefinition`).
+    Les trois atteignent l'exécution par `gabarits_du_code()` (#1758). Aucun n'est
+    confronté ici à ce que le fournisseur admet : le dépôt ne connaît aucun
+    fournisseur, et une gamme qui bouge ne doit pas rendre invalide une surcharge
+    écrite hier. C'est l'exécution qui tranche : un effort non admis est ignoré,
+    un fournisseur ou un modèle qui ne sert pas est refusé avec un motif (même
+    règle qu'`AgentDefinition`).
 
     `modifie_le` est posé par le dépôt à l'écriture (ISO 8601, UTC) ; vide sur la
     surcharge **absente** que `SurchargeStore.lire` rend pour un agent jamais
@@ -562,7 +563,7 @@ def gabarits_du_code(
     surcharges = surcharges if surcharges is not None else SurchargeStore.default()
     posees = {surcharge.nom: surcharge for surcharge in surcharges.lister()}
     return tuple(
-        _surcharge_appliquee(agent, posees.get(agent.nom), modele)
+        _surcharge_appliquee(agent, posees.get(agent.nom))
         for agent in gabarits_pour(modele)
     )
 
@@ -601,27 +602,23 @@ def catalogue_du_projet(
 
 
 def _surcharge_appliquee(
-    agent: Agent, surcharge: SurchargeAgent | None, modele_impose: str | None
+    agent: Agent, surcharge: SurchargeAgent | None
 ) -> Agent:
     """`agent` recouvert de sa surcharge — inchangé s'il n'en a pas (#259).
 
-    `modele_impose` (#69, `MAESTRO_MODEL`) prime sur la surcharge comme il prime
-    sur le modèle d'une définition personnalisée : c'est une bascule globale, et
-    lui faire céder devant un réglage par agent la viderait de son sens. Il ne
-    touche **pas** à l'effort, pour la raison qu'`AgentDefinition.to_agent`
-    donne déjà : un effort n'est pas un modèle.
-
-    Le `fournisseur` n'atteint pas l'exécution — il est déclaratif au POC, ici
-    comme sur une définition personnalisée (le moteur exécute sur
-    `MAESTRO_PROVIDER`) : il est stocké et affiché, il n'entre pas dans l'`Agent`,
-    qui ne porte pas ce champ.
+    Le modèle et le fournisseur surchargés sont des **choix**, que l'exécution
+    honore (#1758) : `MAESTRO_MODEL` (#69) n'est que le défaut,
+    déjà posé sur `agent` par `gabarits_pour`, et ne recouvre jamais un modèle
+    surchargé. L'effort n'est pas un modèle (`AgentDefinition.to_agent`).
     """
     if surcharge is None:
         return agent
     return replace(
         agent,
-        modele=modele_impose or surcharge.modele or agent.modele,
+        modele=surcharge.modele or agent.modele,
         effort=surcharge.effort if surcharge.effort is not None else agent.effort,
+        fournisseur=surcharge.fournisseur,
+        modele_choisi=surcharge.modele is not None,
     )
 
 
