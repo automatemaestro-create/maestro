@@ -239,6 +239,11 @@ export type Evenement = {
   role: string;
   statut: string;
   detail: string;
+  /**
+   * The verdict an event carries (#1177): a verification, or the issue of a task
+   * rendered as text by agreement (#1764). Optional: most events carry none.
+   */
+  verification?: VerificationTache | null;
   description: string;
   cout_usd: number | null;
   usage: Usage | null;
@@ -2087,6 +2092,12 @@ export type LienUtile = {
 export const VERIFICATION_TENUE = "verification_tenue";
 export const VERIFICATION_NON_TENUE = "verification_non_tenue";
 export const VERIFICATION_IMPOSSIBLE = "verification_impossible";
+/**
+ * The verdict apart (#1764): every criterion holds **on a text** the person agreed to
+ * keep as text (#1759). Nothing is in the project: never shown as done, nor as a failure
+ * — to be reported in the project, with the text that remains to report.
+ */
+export const VERIFICATION_TEXT_TO_REPORT = "verification_text_to_report";
 
 /** Ce qu'un contrôle a constaté (#1177) : tenu, non tenu, ou pas joué du tout. */
 export const CONSTAT_TENU = "tenu";
@@ -2121,6 +2132,8 @@ export type VerificationTache = {
   livraison?: number;
   renvoi?: string;
   constats: ConstatVerification[];
+  /** The text left to report in the project (#1764) — empty or absent otherwise. */
+  text_to_report?: string;
 };
 
 /** Statuts d'une exécution (maestro/controltower/state.py, #185). */
@@ -3156,6 +3169,8 @@ export type EntreeJournal = {
   description: string;
   projet_id: string | null;
   horodatage: string;
+  /** The verification code the event carried (#1764) — empty or absent otherwise. */
+  verdict?: string;
 };
 
 /**

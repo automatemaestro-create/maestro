@@ -163,7 +163,10 @@ from maestro.engine.rattrapage import (
     STATUT_PREREQUIS_SANS_REPONSE,
     statut_du_geste,
 )
-from maestro.engine.verification import STATUT_VERIFICATION_TENUE
+from maestro.engine.verification import (
+    STATUT_VERIFICATION_TENUE,
+    STATUT_VERIFICATION_TEXT_TO_REPORT,
+)
 from maestro.providers.base import ModelProvider
 from maestro.telemetry import STEP_ASSESSMENT, StepUsage, collect_usage
 
@@ -501,6 +504,29 @@ def _issue_en_mots(statut: str) -> str:
     return libelle_statut_tache(statut) if statut else "aucune"
 
 
+#: The issue of a task whose deliverable stayed a text by agreement (#1764), in words:
+#: neither done (nothing is in the project) nor a failure.
+_ISSUE_TEXT_TO_REPORT = "rendue en texte, à reporter dans le projet"
+
+#: The task title in the piece of a text still to report, bounded so the text keeps
+#: most of the piece (the run view shows the text entire).
+_TITRE_A_REPORTER_MAX = 120
+
+
+def _text_to_report(verification: Mapping[str, Any] | None) -> str:
+    """The text a task left to report in the project — empty when it left none (#1764)."""
+    if not verification or verification.get("statut") != STATUT_VERIFICATION_TEXT_TO_REPORT:
+        return ""
+    return str(verification.get("text_to_report") or "").strip()
+
+
+def _issue_de(tache: EtatTache | None, statut: str) -> str:
+    """The issue of a task in words — « à reporter dans le projet » for a text by agreement."""
+    if tache is not None and _text_to_report(tache.verification):
+        return _ISSUE_TEXT_TO_REPORT
+    return _issue_en_mots(statut) if statut else "inconnue"
+
+
 def _agent_en_mots(agent: str) -> str:
     """`, dev` quand un agent a porté la tâche — rien pour le repère « — » (jamais routée)."""
     return f", {agent}" if agent and agent != AGENT_ABSENT else ""
@@ -656,6 +682,7 @@ def _syntheses(
         )
     )
     titres = {tache.id: tache.titre for tache in taches}
+    par_id = {tache.id: tache for tache in taches}
     for ligne in cout.tasks:
         entrees = par_tache.get(ligne.task_id, [])
         issues = tuple(
@@ -672,14 +699,15 @@ def _syntheses(
                 texte=_borne(
                     f"Usage de la tâche « {nom} » ({ligne.task_id}"
                     f"{_agent_en_mots(ligne.agent)}) : "
-                    f"{_usage_en_mots(ligne.usage)} ; issue : {_issue_en_mots(ligne.status)}"
+                    f"{_usage_en_mots(ligne.usage)} ; "
+                    f"issue : {_issue_de(par_id.get(ligne.task_id), ligne.status)}"
                 ),
                 entrees=issues,
                 synthese=True,
                 libelle=_borne(
                     f"« {nom or ligne.task_id} »{_agent_entre_parentheses(ligne.agent)} "
                     f"a consommé {_usage_en_phrase(ligne.usage)} — "
-                    f"issue : {_issue_en_mots(ligne.status)}."
+                    f"issue : {_issue_de(par_id.get(ligne.task_id), ligne.status)}."
                 ),
                 priorite=PRIORITE_DECISIVE if sans_resultat else PRIORITE_ECLAIRANTE,
             )
@@ -690,6 +718,9 @@ def _syntheses(
         checklist = _checklist(tache, entrees)
         if checklist is not None:
             pieces.append(checklist)
+        a_reporter = _text_to_report_piece(tache, entrees)
+        if a_reporter is not None:
+            pieces.append(a_reporter)
     return pieces
 
 
@@ -709,7 +740,7 @@ def _tentatives(tache: EtatTache, entrees: Sequence[EntreeJournal]) -> list[Piec
     ]
     if len(demarrages) < 2 and not relances:
         return []
-    issue = _issue_en_mots(tache.statut) if tache.statut else "inconnue"
+    issue = _issue_de(tache, tache.statut)
     return [
         Piece(
             id="",
@@ -754,7 +785,7 @@ def _checklist(tache: EtatTache, entrees: Sequence[EntreeJournal]) -> Piece | No
         morceaux.append(f"{len(etapes) - len(restantes)}/{len(etapes)} étape(s) cochée(s)")
         if restantes:
             morceaux.append("non cochées : " + " ; ".join(restantes))
-    morceaux.append(f"issue : {_issue_en_mots(tache.statut) if tache.statut else 'inconnue'}")
+    morceaux.append(f"issue : {_issue_de(tache, tache.statut)}")
     statut_verif = str(verification.get("statut") or "")
     if verification:
         resume = str(verification.get("resume") or "")
@@ -783,7 +814,7 @@ def _checklist(tache: EtatTache, entrees: Sequence[EntreeJournal]) -> Piece | No
         )
         if restantes:
             dit += " (non cochées : " + " ; ".join(restantes) + ")"
-    dit += f" — issue : {_issue_en_mots(tache.statut) if tache.statut else 'inconnue'}"
+    dit += f" — issue : {_issue_de(tache, tache.statut)}"
     parole = str(verification.get("resume") or verification.get("empechement") or "")
     if parole:
         dit += f". Vérification : {parole}"
@@ -796,6 +827,35 @@ def _checklist(tache: EtatTache, entrees: Sequence[EntreeJournal]) -> Piece | No
         synthese=True,
         libelle=_borne(dit + "."),
         priorite=PRIORITE_DECISIVE if ecart else PRIORITE_ECLAIRANTE,
+    )
+
+
+def _text_to_report_piece(tache: EtatTache, entrees: Sequence[EntreeJournal]) -> Piece | None:
+    """What remains to report in the project: the agreed text itself (#1764) — None without one.
+
+    A piece of its own, decisive because it is the person's next move: within the
+    checklist, the steps and the verdict would push the text past the piece bound.
+    """
+    a_reporter = _text_to_report(tache.verification)
+    if not a_reporter:
+        return None
+    titre = _borne(tache.titre or tache.id, _TITRE_A_REPORTER_MAX)
+    tete_texte = f"Texte rendu par la tâche « {titre} » ({tache.id}), à reporter dans le projet : "
+    tete_dit = f"Reste à reporter dans le projet le texte rendu par « {titre} » : « "
+    cites = tuple(
+        e.id
+        for e in entrees
+        if e.type == EVENEMENT_AGENT_ACTIVITE and e.statut.startswith(_PREFIXE_VERIFICATION)
+    )
+    return Piece(
+        id="",
+        famille=FAMILLE_CHECKLIST,
+        tache_id=tache.id,
+        texte=tete_texte + _borne(a_reporter, TEXTE_PIECE_MAX - len(tete_texte)),
+        entrees=cites,
+        synthese=True,
+        libelle=tete_dit + _borne(a_reporter, TEXTE_PIECE_MAX - len(tete_dit) - 3) + " ».",
+        priorite=PRIORITE_DECISIVE,
     )
 
 

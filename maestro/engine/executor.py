@@ -682,6 +682,11 @@ class TaskResult:
     (#1396, `maestro.engine.loop`). Prise telle quelle sur décision humaine, la
     tâche passe « terminée » et le champ reste vrai : elle n'a toujours pas été
     vérifiée (`LocalExecutor.accepte_la_livraison`).
+
+    `text_to_report` (#1764) says the deliverable stayed a text by the person's
+    agreement (#1759): the task is `terminee` — no new task state (docs/45 §5) — but
+    nothing of it is in the project, and every reader says so in words: rendered as
+    text, to be reported in the project, never done there.
     """
 
     task_id: str
@@ -703,6 +708,7 @@ class TaskResult:
     blocages: tuple[str, ...] = ()
     au_plafond: bool = False
     verification_en_panne: bool = False
+    text_to_report: bool = False
 
     @property
     def ok(self) -> bool:
@@ -731,6 +737,7 @@ class TaskResult:
             "blocages": list(self.blocages),
             "au_plafond": self.au_plafond,
             "verification_en_panne": self.verification_en_panne,
+            "text_to_report": self.text_to_report,
         }
 
     @classmethod
@@ -776,6 +783,8 @@ class TaskResult:
             # Absent d'un résultat venu d'un worker d'avant #1388 : faux — une
             # panne du vérificateur y était un échec de la réalisation.
             verification_en_panne=bool(data.get("verification_en_panne", False)),
+            # Absent from a result of a worker before #1764: no text by agreement.
+            text_to_report=bool(data.get("text_to_report", False)),
         )
 
 
@@ -1393,6 +1402,7 @@ class LocalExecutor(TaskExecutor):
         # la checklist — ils couvrent toutes les tentatives de la tâche.
         blocages: list[str] = []
         agent_execute: Agent | None = None
+        recette: Recette | None = None
         # Un contrôle par exécution (#56) : il ne compte rien lui-même, il relit
         # le grand livre du `journal` à chaque mesure — planification et tâches
         # achevées comptent autant que la tâche courante. Le plafond est celui **en
@@ -1611,6 +1621,9 @@ class LocalExecutor(TaskExecutor):
             # d'exécution (`detail_tache.consigne_detail`), le plan n'en portant
             # aucun (`packages/shared/schemas/task.schema.json`).
             description=task.description,
+            # A text to report (#1764): the issue carries its verdict, so that whoever
+            # reads « terminée » reads with it « à reporter dans le projet ».
+            **_verdict_of_text_to_report(result, recette),
         )
         return result
 
@@ -1743,6 +1756,7 @@ class LocalExecutor(TaskExecutor):
                         origine=origine,
                         empechement=empechement,
                         projet=projet,
+                        agreed_texts=_agreed_texts_du_run(resultats),
                     )
                     recette = await recetter(
                         self._verificateur,
@@ -3846,6 +3860,7 @@ class LocalExecutor(TaskExecutor):
                         statut=STATUT_TERMINEE,
                         sortie=sortie,
                         fichiers=fichiers,
+                        text_to_report=text_only,
                     )
                 # Le CLI a rendu la main sans rien produire : aucune exception, donc
                 # aucun stderr accroché — l'échec n'a pas d'autre cause à donner.
@@ -4954,6 +4969,10 @@ class LocalExecutor(TaskExecutor):
                     except Exception as attente_en_panne:
                         raise limite from attente_en_panne
 
+        if recette is not None and text_only:
+            # The person agreed to a text deliverable (#1759): the verification judges
+            # the text and expects no file (#1764).
+            recette.text_by_agreement = True
         sortie = await livrer(prompt)
         # La recette d'un livrable texte (#1177) : aucune commande à jouer, rien que
         # des lectures — et ce qui ne tient pas repart au modèle, preuves à l'appui.
@@ -5424,6 +5443,7 @@ def _compte_rendu_du_run(resultats: Sequence[TaskResult]) -> str:
     affirme (le prompt du vérificateur le dit d'un agent, et c'est vrai du run).
     """
     issues = {STATUT_TERMINEE: "terminée", STATUT_BLOQUEE: "bloquée"}
+    a_reporter = "rendue en texte par accord, à reporter dans le projet (rien n'y est écrit)"
     lignes = [
         "Compte-rendu de Maestro — ce n'est pas une preuve : les tâches du run, et leur "
         "issue. Les fichiers ci-dessous sont ceux qu'elles ont produits ; le livrable "
@@ -5431,11 +5451,33 @@ def _compte_rendu_du_run(resultats: Sequence[TaskResult]) -> str:
     ]
     for resultat in resultats:
         issue = issues.get(resultat.statut, "en échec")
+        if resultat.ok and resultat.text_to_report:
+            issue = a_reporter
         ligne = f"- {resultat.task_id} — {resultat.titre} : {issue}"
         if not resultat.ok and resultat.erreur:
             ligne += f" ({resultat.erreur.strip().splitlines()[0][:200]})"
         lignes.append(ligne)
     return "\n".join(lignes)
+
+
+def _agreed_texts_du_run(resultats: Sequence[TaskResult]) -> tuple[tuple[str, str], ...]:
+    """The texts of the tasks that stayed a text by agreement, `(title, text)` (#1764).
+
+    The integrated deliverable does not hold them: the run's acceptance reads them apart,
+    judges their substance on the text, and names them as still to be reported.
+    """
+    return tuple(
+        (resultat.titre or resultat.task_id, resultat.sortie)
+        for resultat in resultats
+        if resultat.ok and resultat.text_to_report
+    )
+
+
+def _verdict_of_text_to_report(result: TaskResult, recette: Recette | None) -> dict[str, Any]:
+    """The verdict a text to report carries on the task's issue — nothing otherwise (#1764)."""
+    if not (result.ok and result.text_to_report) or recette is None or recette.dernier is None:
+        return {}
+    return {"verification": recette.dernier.to_dict()}
 
 
 def _fichiers_du_run(resultats: Sequence[TaskResult]) -> tuple[ProducedFile, ...]:

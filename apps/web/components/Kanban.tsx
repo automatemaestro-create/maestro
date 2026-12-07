@@ -87,7 +87,7 @@ import {
   type Reassigner,
 } from "@/components/SelecteurReassignation";
 import { ChronoEnVol, LigneSigneDeVie } from "@/components/SigneDeVie";
-import { detailDe } from "@/lib/detailTache";
+import { aReporterDansLeProjet, detailDe } from "@/lib/detailTache";
 import {
   BadgeEtat,
   Carte,
@@ -105,6 +105,7 @@ import {
 } from "@/lib/format";
 import {
   STATUT_EN_ATTENTE_VALIDATION,
+  VERIFICATION_TEXT_TO_REPORT,
   type EtatAgent,
   type Projet,
   type Tache,
@@ -580,8 +581,14 @@ function CarteTache({
             garde donc ce rangement — c'est ce qui ne bouge pas —, et c'est le
             mot de la carte qui le dément. */}
         <span>
+          {/* A task rendered as text by agreement (#1764) stays `terminee`, and its
+              word says it is to report in the project — the rule of #1111. */}
           {libelleStatut(
-            attendUnHumain ? STATUT_EN_ATTENTE_VALIDATION : tache.statut,
+            attendUnHumain
+              ? STATUT_EN_ATTENTE_VALIDATION
+              : aReporterDansLeProjet(tache)
+                ? VERIFICATION_TEXT_TO_REPORT
+                : tache.statut,
           )}
         </span>
         <span>

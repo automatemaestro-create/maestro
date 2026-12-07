@@ -31,6 +31,7 @@ import {
   IconeAgent,
   IconeDepot,
   IconeFermer,
+  IconeFichier,
   IconeLienExterne,
   IconeMaquette,
   IconeStatutBloquee,
@@ -71,6 +72,7 @@ import {
   VERIFICATION_IMPOSSIBLE,
   VERIFICATION_NON_TENUE,
   VERIFICATION_TENUE,
+  VERIFICATION_TEXT_TO_REPORT,
   type EtatAgent,
   type Tache,
 } from "@/lib/types";
@@ -403,6 +405,13 @@ const VERDICT: Record<
     libelle: "Non vérifiée",
     icone: IconeStatutBloquee,
   },
+  // Held on a text agreed as text (#1764): neither the green of « done » nor the red
+  // of a failure — the information tone, with its own glyph.
+  [VERIFICATION_TEXT_TO_REPORT]: {
+    ton: "info",
+    libelle: "Rendu en texte, à reporter dans le projet",
+    icone: IconeFichier,
+  },
 };
 
 /** Ce qu'un contrôle a constaté, en forme et en mots — le mot est lu, jamais la seule teinte. */
@@ -449,6 +458,24 @@ function BlocVerification({ verification }: { verification: VerificationAffichee
       </p>
       {verification.empechement !== "" && (
         <p className="mb-2 text-corps text-texte">{verification.empechement}</p>
+      )}
+      {verification.texteAReporter !== "" && (
+        <div className="mb-2">
+          <p className="mb-1 text-annexe text-texte-secondaire">
+            Rien n&apos;est écrit dans le projet : le livrable accordé en texte reste à y
+            reporter.
+          </p>
+          <pre
+            aria-label="Texte à reporter dans le projet"
+            className={classesCarte({
+              ton: "creuse",
+              densite: "compacte",
+              className: "max-h-60 overflow-auto whitespace-pre-wrap break-words text-corps text-texte",
+            })}
+          >
+            {verification.texteAReporter}
+          </pre>
+        </div>
       )}
       <ul className="space-y-2.5">
         {verification.constats.map((constat, rang) => (

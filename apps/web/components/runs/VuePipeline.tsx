@@ -113,8 +113,12 @@ import {
 } from "@/components/Primitives";
 import type { Reassigner } from "@/components/SelecteurReassignation";
 import { ChronoEnVol, LigneSigneDeVie } from "@/components/SigneDeVie";
-import { detailDe, normaliserEtapes } from "@/lib/detailTache";
-import { formatCout, formatDuree } from "@/lib/format";
+import {
+  aReporterDansLeProjet,
+  detailDe,
+  normaliserEtapes,
+} from "@/lib/detailTache";
+import { formatCout, formatDuree, libelleStatut } from "@/lib/format";
 import {
   amorcesDeBranche,
   brancheCourante,
@@ -149,6 +153,7 @@ import {
   type GrapheRun,
   type NoeudGraphe,
   type Tache,
+  VERIFICATION_TEXT_TO_REPORT,
 } from "@/lib/types";
 import { useGrapheRun } from "@/lib/useGrapheRun";
 
@@ -1045,7 +1050,16 @@ function NoeudCarte({
   arbitrer?: ArbitrageSurPlace;
 }) {
   const declencheur = useRef<HTMLButtonElement>(null);
-  const apparence = APPARENCE[etat];
+  // A task rendered as text by agreement (#1764) stays `terminee`: its badge says
+  // it is to report in the project, never done — the word of its Kanban card.
+  const apparence =
+    etat === NOEUD_TERMINE && tache !== undefined && aReporterDansLeProjet(tache)
+      ? {
+          ...APPARENCE[etat],
+          libelle: libelleStatut(VERIFICATION_TEXT_TO_REPORT),
+          ton: "info" as const,
+        }
+      : APPARENCE[etat];
   const nom = noeud.titre || noeud.id;
   const etapes = normaliserEtapes(noeud.etapes);
   const { faites, total } = comptesEtapes(etapes);

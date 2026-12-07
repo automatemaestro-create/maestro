@@ -478,6 +478,10 @@ const LIBELLES_STATUT: Record<string, string> = {
   verification_tenue: "Vérifiée",
   verification_non_tenue: "Vérification non tenue",
   verification_impossible: "Vérification impossible",
+  // A text the person agreed to keep as text, which holds (#1764): neither done
+  // (nothing is in the project) nor a failure.
+  verification_text_to_report: "Rendu en texte, à reporter dans le projet",
+  recette_text_to_report: "Rendu en partie en texte, à reporter dans le projet",
   // Pourquoi les tâches d'un run passent une à une, et ce qu'est devenue la
   // proposition de versionner le projet (#1298, `maestro/engine/cadence.py`). La
   // phrase du moteur porte la cause ; le libellé dit seulement de quoi il s'agit.

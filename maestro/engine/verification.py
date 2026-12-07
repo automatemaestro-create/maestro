@@ -257,6 +257,11 @@ SUFFIXE_ETAPE_VERIFICATION = ":verification"
 STATUT_VERIFICATION_TENUE = "verification_tenue"
 STATUT_VERIFICATION_NON_TENUE = "verification_non_tenue"
 STATUT_VERIFICATION_IMPOSSIBLE = "verification_impossible"
+#: A fourth issue, apart from the three (#1764): every criterion holds **on a text** that
+#: stays a text by the person's agreement (#1759). Nothing was written in the project, so
+#: it is neither held (the task is not done there) nor a failure: it is to be reported in
+#: the project.
+STATUT_VERIFICATION_TEXT_TO_REPORT = "verification_text_to_report"
 
 #: Ce qu'un contrôle a constaté.
 CONSTAT_TENU = "tenu"
@@ -577,6 +582,7 @@ class Verdict:
     renvois: tuple[Renvoi, ...] = ()
     empechement: str = ""
     empreinte: str = ""
+    text_to_report: str = ""
 
     @property
     def tenus(self) -> int:
@@ -602,7 +608,13 @@ class Verdict:
 
     @property
     def statut(self) -> str:
-        """L'issue de la vérification, au vocabulaire du journal."""
+        """L'issue de la vérification, au vocabulaire du journal.
+
+        A deliverable that holds but stays a text by agreement (`text_to_report`, #1764)
+        is never `tenue`: nothing of it is in the project.
+        """
+        if self.tenue and self.text_to_report:
+            return STATUT_VERIFICATION_TEXT_TO_REPORT
         if self.tenue:
             return STATUT_VERIFICATION_TENUE
         if self.non_tenus:
@@ -614,6 +626,11 @@ class Verdict:
         if self.empechement:
             return f"vérification impossible : {self.empechement}"
         total = len(self.constats)
+        if self.tenue and self.text_to_report:
+            return (
+                f"rendu en texte, à reporter dans le projet — le texte satisfait "
+                f"{self.tenus}/{total} critère(s), et rien n'en est écrit dans le projet"
+            )
         phrase = f"{self.tenus}/{total} critère(s) tenu(s)"
         if self.non_joues:
             phrase += f", {len(self.non_joues)} non joué(s)"
@@ -639,6 +656,7 @@ class Verdict:
             "empechement": self.empechement,
             "constats": [c.to_dict() for c in self.constats],
             "fingerprint": self.empreinte,
+            "text_to_report": self.text_to_report,
         }
 
 
@@ -669,6 +687,12 @@ class Livraison:
     `projet` (#1728) est le projet dont l'espace est dérivé, `None` pour un espace qui
     n'est le projet de personne : c'est sur lui que le courtier compose le conteneur
     d'une commande abaissée — ses masques, son dépôt, son tour.
+
+    `text_by_agreement` (#1764) says the person agreed, before the task, that its
+    deliverable stays a text (#1759): the report **is** the deliverable, no file is
+    expected, and the substance is judged on the text. `agreed_texts` carries, for the
+    run's acceptance, the texts of the tasks delivered that way — `(title, text)` —,
+    which the integrated deliverable does not hold.
     """
 
     sortie: str
@@ -680,6 +704,8 @@ class Livraison:
     outillage: str = ""
     branche: str = ""
     projet: Project | None = None
+    text_by_agreement: bool = False
+    agreed_texts: tuple[tuple[str, str], ...] = ()
 
     def en_clair(self, constat: Constat) -> Constat:
         """Le constat dont la preuve nomme `origine` là où la commande a écrit `espace`.
@@ -2085,14 +2111,54 @@ def _bloc_livraison(livraison: Livraison) -> str:
     if livraison.fichiers:
         blocs = _blocs_fichiers(livraison.fichiers)
         morceaux.append("<fichiers>\n" + "\n".join(blocs) + "\n</fichiers>")
+    elif livraison.text_by_agreement:
+        morceaux.append(f"<fichiers>{_NO_FILE_BY_AGREEMENT}</fichiers>")
     else:
         morceaux.append("<fichiers>(aucun fichier produit)</fichiers>")
+    if livraison.agreed_texts:
+        morceaux.append(_bloc_agreed_texts(livraison.agreed_texts))
     if livraison.branche.strip():
         morceaux.append(f"<branche>\n{livraison.branche.strip()}\n</branche>")
     return (
         "Ce que l'agent a rendu — son compte-rendu, puis les fichiers qu'il a "
         "produits dans son espace de travail :\n" + "\n".join(morceaux)
     )
+
+
+#: What the verifier reads instead of "(aucun fichier produit)" when the person agreed that
+#: the deliverable stays a text (#1764): no file is expected, the substance is the text.
+_NO_FILE_BY_AGREEMENT = (
+    "(aucun fichier attendu — la personne a accepté, avant l'exécution, que ce livrable "
+    "reste un texte : rien n'est écrit dans le projet. Le compte-rendu ci-dessus EST le "
+    "livrable. Juge le fond de chaque critère sur ce texte ; qu'aucun fichier ne le porte "
+    "n'est pas un défaut.)"
+)
+
+
+def _bloc_agreed_texts(textes: Sequence[tuple[str, str]]) -> str:
+    """The texts of the tasks delivered as text by agreement, bounded (#1764).
+
+    The run's acceptance judges the integrated deliverable, which does not hold them:
+    the verifier reads them here, and is told that their absence from the project is
+    agreed, not a defect.
+    """
+    lignes = [
+        "<livrables_en_texte>",
+        "La personne a accepté, avant leur exécution, que les livrables des tâches "
+        "ci-dessous restent des textes : rien n'en est écrit dans le projet. Juge sur leur "
+        "texte le fond de ce qu'ils couvrent ; qu'aucun fichier du projet ne les porte "
+        "n'est pas un défaut.",
+    ]
+    reste = _FICHIERS_MAX
+    for titre, texte in textes:
+        corps = texte.strip()
+        borne = min(_FICHIER_MAX, max(reste, 0))
+        if len(corps) > borne:
+            corps = corps[:borne] + "\n[… texte tronqué]"
+        reste -= len(corps)
+        lignes += [f"### {titre}", corps or "(texte vide)"]
+    lignes.append("</livrables_en_texte>")
+    return "\n".join(lignes)
 
 
 def _blocs_fichiers(fichiers: Sequence[ProducedFile]) -> list[str]:
@@ -2317,6 +2383,14 @@ def _fin(texte: str, caracteres: int) -> str:
     return "…" + propre[-(caracteres - 1) :]
 
 
+def _debut(texte: str, caracteres: int) -> str:
+    """The start of `texte`, bounded — a text to report reads from its beginning (#1764)."""
+    propre = texte.strip()
+    if len(propre) <= caracteres:
+        return propre
+    return propre[: caracteres - 1] + "…"
+
+
 def _objet_json(texte: str) -> Any:
     """Le premier objet JSON de `texte` — nu, en bloc de code, ou noyé dans la prose.
 
@@ -2448,6 +2522,7 @@ class Recette:
     empreinte_de: Callable[[Path], str] | None = None
     projet: Project | None = None
     controles: tuple[Controle, ...] | None = None
+    text_by_agreement: bool = False
     livraisons: int = 0
     meilleur: int = -1
     dernier: Verdict | None = None
@@ -2501,6 +2576,7 @@ class Recette:
                 else ""
             ),
             projet=self.projet,
+            text_by_agreement=self.text_by_agreement,
         )
         empreinte = (
             await asyncio.to_thread(self.empreinte_de, espace)
@@ -2512,6 +2588,7 @@ class Recette:
             self.controles = controles
         if empreinte:
             verdict = replace(verdict, empreinte=empreinte)
+        verdict = self._as_text_to_report(verdict, sortie)
         self.dernier = verdict
         if self.on_verdict is not None:
             self.on_verdict(verdict, self.livraisons)
@@ -2543,6 +2620,17 @@ class Recette:
             )
         self.meilleur = verdict.tenus
         return self.retour(verdict)
+
+    def _as_text_to_report(self, verdict: Verdict, sortie: str) -> Verdict:
+        """`verdict`, to be reported in the project when it holds on a text by agreement (#1764).
+
+        Never `tenue`: nothing of the text is in the project. The text travels with the
+        verdict — what remains to report. A verdict that does not hold is left as it is,
+        and the deliverable goes back to the model as before.
+        """
+        if not (self.text_by_agreement and verdict.tenue):
+            return verdict
+        return replace(verdict, text_to_report=_debut(sortie, _COMPTE_RENDU_MAX))
 
     async def _verifier(self, livraison: Livraison) -> tuple[tuple[Controle, ...], Verdict]:
         """Le verdict de la livraison — le vérificateur relancé s'il tombe en panne, jamais l'agent.

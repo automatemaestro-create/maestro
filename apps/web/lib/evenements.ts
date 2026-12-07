@@ -55,6 +55,7 @@ import {
   VERIFICATION_IMPOSSIBLE,
   VERIFICATION_NON_TENUE,
   VERIFICATION_TENUE,
+  VERIFICATION_TEXT_TO_REPORT,
   type Evenement,
 } from "@/lib/types";
 
@@ -131,6 +132,13 @@ function phraseStatutTache(evenement: Evenement): string {
       // fait, et la phrase ne le met pas en sujet.
       return `${quoi} est interrompue${qui ? ` (${qui})` : ""}`;
     case "terminee":
+      // Rendered as text by agreement (#1764): nothing is in the project, so the
+      // phrase never says it is done there.
+      if (evenement.verification?.statut === VERIFICATION_TEXT_TO_REPORT) {
+        return qui
+          ? `${qui} a rendu ${quoi} en texte — à reporter dans le projet`
+          : `${quoi} est rendue en texte — à reporter dans le projet`;
+      }
       return qui ? `${qui} a terminé ${quoi}` : `${quoi} est terminée`;
     case "echec":
       return qui ? `${qui} a échoué sur ${quoi}` : `${quoi} a échoué`;
@@ -223,6 +231,7 @@ function phraseEtapeAgent(evenement: Evenement): string {
     case VERIFICATION_TENUE:
     case VERIFICATION_NON_TENUE:
     case VERIFICATION_IMPOSSIBLE:
+    case VERIFICATION_TEXT_TO_REPORT:
     // Et #1298 la **cadence** du run : pourquoi ses tâches passent une à une, et
     // ce qu'est devenue la proposition de versionner le projet. Même règle : le
     // `detail` est la phrase du moteur — la cause, ou l'issue de la proposition.
