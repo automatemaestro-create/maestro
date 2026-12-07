@@ -46,7 +46,7 @@ const fallbackEvent = () =>
 describe("before the task: the request says why, and what is proposed", () => {
   it("shows the reason with both proposals, and asks for a decision", async () => {
     const decider = vi.fn().mockResolvedValue(undefined);
-    const utilisateur = userEvent.setup();
+    const user = userEvent.setup();
     render(
       <CarteValidation
         validation={validationFactice({
@@ -68,17 +68,17 @@ describe("before the task: the request says why, and what is proposed", () => {
 
     // Nothing is decided until someone answers.
     expect(decider).not.toHaveBeenCalled();
-    await utilisateur.click(screen.getByRole("button", { name: "Approuver" }));
+    await user.click(screen.getByRole("button", { name: "Approuver" }));
     expect(decider).toHaveBeenCalledWith("ecrire-module", true);
   });
 });
 
 describe("after consent: the fallback is named", () => {
   it("renders the engine's sentence, provider included, never as a gesture", () => {
-    const phrase = resumeEvenement(fallbackEvent());
+    const sentence = resumeEvenement(fallbackEvent());
 
-    expect(phrase).toBe(`dev · ${FALLBACK}`);
-    expect(phrase).toContain("« openai »");
+    expect(sentence).toBe(`dev · ${FALLBACK}`);
+    expect(sentence).toContain("« openai »");
   });
 
   it("is read with the decisions, under its own label", () => {
@@ -100,13 +100,13 @@ describe("after consent: the fallback is named", () => {
       ],
     });
 
-    const fil = screen.getByRole("region", { name: "Activité en direct" });
-    expect(within(fil).getAllByText(/Repli texte accordé : livrable texte seul/).length)
+    const feed = screen.getByRole("region", { name: "Activité en direct" });
+    expect(within(feed).getAllByText(/Repli texte accordé : livrable texte seul/).length)
       .toBeGreaterThan(0);
   });
 
   it("an activity of a tooled provider is still rendered as a gesture", () => {
-    const geste = resumeEvenement(
+    const gesture = resumeEvenement(
       evenementFactice({
         type: EVENEMENT_AGENT_ACTIVITE,
         agent: "dev",
@@ -115,7 +115,7 @@ describe("after consent: the fallback is named", () => {
       }),
     );
 
-    expect(geste).toBe("dev · Write · calcul.py");
-    expect(geste).not.toContain("Repli texte");
+    expect(gesture).toBe("dev · Write · calcul.py");
+    expect(gesture).not.toContain("Repli texte");
   });
 });
