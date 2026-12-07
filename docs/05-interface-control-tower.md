@@ -5421,7 +5421,7 @@ Trois décisions à connaître avant d'y toucher :
 - **On ne relit pas le journal durable à chaque requête.** `EventLog.relire()` rend *tout*
   l'historique (`LRANGE 0 -1` + un `json.loads` par événement) : ouvrir la page Journal pendant un
   run parallèle paierait ce prix à chaque affichage.
-- **Volumétrie** : une entrée ne garde que les douze champs de texte que la ligne montre — les
+- **Volumétrie** : une entrée ne garde que les treize champs de texte que la ligne montre — les
   charges lourdes d'un événement (`usage`, `brief`, `sources`, `diff`) restent dehors, lisibles là
   où elles ont un sens (§6.1, résumé d'un run). Le reste est tenu par le contrat : pagination
   obligatoire et bornes de période. La **rétention n'est pas bornée**, comme pour le journal

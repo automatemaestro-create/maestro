@@ -29,7 +29,7 @@ alimenté une fois — par le rejeu au démarrage, puis par la pompe au fil de l
 et ne relit plus jamais.
 
 Volumétrie, puisque la question est au ticket : une entrée ne garde **que ce que
-la ligne du journal dit** (douze champs de texte), et laisse derrière elle les
+la ligne du journal dit** (treize champs de texte), et laisse derrière elle les
 charges lourdes d'un événement — `usage`, `brief`, `sources`, `diff`. Le reste est
 tenu par le contrat lui-même : pagination obligatoire (défaut 50, plafond dur
 200 — au-delà, `422`) et bornes de période. La rétention n'est **pas** bornée ici,
