@@ -294,8 +294,9 @@ class PlaybookRedactionRequete(BaseModel):
 class AgentCreationRequete(BaseModel):
     """Corps de création d'un agent personnalisé (#72) : sa définition complète.
 
-    `modele` est optionnel (None : le modèle par défaut des exécutants) ;
-    `fournisseur` est déclaratif au POC (le moteur est mono-fournisseur).
+    `modele` et `fournisseur` sont optionnels (None : ceux du run) ; choisis,
+    ce sont eux qui exécutent l'agent, ou la tâche échoue avant l'exécution avec
+    son motif (#1758).
     `effort` (#253) est le niveau d'effort demandé au modèle — ce que le
     fournisseur retenu admet se lit sur `GET /api/fournisseurs`. Il n'est **pas
     validé ici** : un effort que le fournisseur ne connaît pas est ignoré à

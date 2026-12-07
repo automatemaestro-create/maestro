@@ -240,10 +240,10 @@ premier message d'un worker, démarrage de l'API) : un agent créé vaut pour le
 construits ensuite ; workers et API doivent voir le même stockage. Les agents par
 défaut restent définis par le code : leur fiche est en lecture seule dans le catalogue
 (403 en modification/suppression), seul leur playbook s'édite — via `/api/playbooks`
-(§6.2). Au POC, le champ `fournisseur` est déclaratif (le moteur exécute sur le
-fournisseur par défaut du poste, choisi dans *Paramètres › Fournisseurs*) et un agent
-personnalisé exécute par le
-chemin texte (pas de runtime outillé).
+(§6.2). Le fournisseur et le modèle choisis pour un agent sont ceux qui l'exécutent ;
+sans choix, il suit le fournisseur par défaut du poste (*Paramètres › Fournisseurs*),
+et un choix inutilisable fait échouer la tâche avant l'exécution, avec son motif
+(#1758, [docs/04 §4](./04-specifications-agents.md)).
 Détails : [`core/agents/README.md`](../core/agents/README.md).
 
 ### 6.4 — Chat utilisateur ↔ agent (disponible — tickets #84/#85)

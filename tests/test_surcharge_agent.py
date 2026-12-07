@@ -15,8 +15,8 @@ troisième est celle qui donne son sens aux deux autres :
    et le verrou de traversée de chemin ;
 ② **les gabarits surchargés** (`gabarits_du_code`) : le seul endroit par lequel une
    surcharge atteint l'exécution depuis #1042 — un dépôt vide rend exactement les
-   gabarits du code, `MAESTRO_MODEL` prime sur le modèle et **pas** sur l'effort,
-   et le `fournisseur` reste déclaratif. Le **catalogue effectif**, lui, ne porte
+   gabarits du code, `MAESTRO_MODEL` n'est que le défaut d'un modèle non surchargé,
+   et le `fournisseur` surchargé atteint l'`Agent` (#1758). Le **catalogue effectif**, lui, ne porte
    plus aucun rôle du code : c'est l'équipe d'un projet, et elle est vide tant que
    personne n'a recruté ;
 ③ **les routes** (`PUT`/`DELETE /api/catalogue/{nom}/reglages`) : la fiche à trois
@@ -282,25 +282,28 @@ def test_l_effort_surcharge_atteint_l_execution(agents, depot):
     assert surcharge.modele == MODELE_EXECUTANT_DEFAUT  # non surchargé : celui du code
 
 
-def test_le_fournisseur_reste_declaratif_et_n_entre_pas_dans_l_agent(agents, depot):
+def test_le_fournisseur_surcharge_entre_dans_l_agent(agents, depot):
+    # #1758 : le fournisseur choisi est celui qui exécute — il entre dans l'`Agent`.
     depot.ecrire(SurchargeAgent(nom=AGENT_DU_CODE, fournisseur="openai"))
 
-    effectif = gabarits_du_code(depot)
+    agent = _du_catalogue(gabarits_du_code(depot), AGENT_DU_CODE)
 
-    # Le moteur exécute sur `MAESTRO_PROVIDER` : le champ est stocké et affiché,
-    # il n'entre pas dans l'`Agent`, qui ne le porte pas.
-    assert not hasattr(_du_catalogue(effectif, AGENT_DU_CODE), "fournisseur")
-    assert _du_catalogue(effectif, AGENT_DU_CODE) == _agent_du_code()
+    assert agent.fournisseur == "openai"
+    assert agent.modele_choisi is False  # le modèle reste celui du code, un défaut
+    assert agent.modele == _agent_du_code().modele
 
 
-def test_la_bascule_globale_prime_sur_le_modele_surcharge(agents, depot):
-    # #69 : `MAESTRO_MODEL` est une bascule globale ; lui faire céder devant un
-    # réglage par agent la viderait de son sens.
+def test_le_modele_surcharge_l_emporte_sur_le_defaut_du_run(agents, depot):
+    # #1758 : `MAESTRO_MODEL` est le défaut du run, jamais une surcharge silencieuse
+    # d'un modèle choisi pour l'agent.
     depot.ecrire(SurchargeAgent(nom=AGENT_DU_CODE, modele="claude-opus-5", effort="xhigh"))
 
     effectif = gabarits_du_code(depot, "modele-unique")
 
-    assert {a.modele for a in effectif} == {"modele-unique"}
+    choisi = _du_catalogue(effectif, AGENT_DU_CODE)
+    assert choisi.modele == "claude-opus-5"
+    assert choisi.modele_choisi is True
+    assert {a.modele for a in effectif if a.nom != AGENT_DU_CODE} == {"modele-unique"}
     # …mais elle ne touche pas à l'effort : un effort n'est pas un modèle.
     assert _du_catalogue(effectif, AGENT_DU_CODE).effort == "xhigh"
 

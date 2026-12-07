@@ -603,8 +603,8 @@ async def surcharger_agent(
     Ce qui n'est pas envoyé retourne au code et se relit dans `herite`.
     Poser les trois à `null` **annule** la surcharge, comme `DELETE`.
 
-    `modele` et `effort` valent pour les moteurs construits ensuite ;
-    `fournisseur` reste déclaratif au POC. 403 sur un agent personnalisé
+    Les trois valent pour les moteurs construits ensuite, et le fournisseur
+    et le modèle surchargés sont ceux qui exécutent l'agent (#1758). 403 sur un agent personnalisé
     (ses réglages s'éditent par `PUT /api/catalogue/{nom}`) ou un acteur
     système, 404 sur un nom inconnu.
 

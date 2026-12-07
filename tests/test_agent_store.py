@@ -247,14 +247,29 @@ def test_le_modele_conseille_de_la_definition_est_utilise(store):
     assert catalogue(store)[-1].modele == "claude-haiku-4-5-20251001"
 
 
-def test_la_bascule_de_modele_s_applique_aussi_aux_personnalises(store):
-    # #69 : `MAESTRO_MODEL` impose un modèle unique à tout le catalogue effectif,
-    # y compris aux définitions qui conseillent un autre modèle.
-    store.ecrire(_definition(modele="claude-haiku-4-5-20251001"))
+def test_le_modele_du_run_est_un_defaut_jamais_une_surcharge_d_un_choix(store):
+    # #1758 : `MAESTRO_MODEL` vaut pour la définition qui ne choisit pas de modèle,
+    # jamais à la place d'un modèle choisi pour l'agent.
+    store.ecrire(_definition(nom="choisit", modele="claude-haiku-4-5-20251001"))
+    store.ecrire(_definition(nom="suit", modele=None))
 
-    agents = catalogue(store, "modele-unique")
+    agents = {a.nom: a for a in catalogue(store, "modele-unique")}
 
-    assert {a.modele for a in agents} == {"modele-unique"}
+    assert agents["choisit"].modele == "claude-haiku-4-5-20251001"
+    assert agents["choisit"].modele_choisi is True
+    assert agents["suit"].modele == "modele-unique"
+    assert agents["suit"].modele_choisi is False
+
+
+def test_le_fournisseur_choisi_atteint_l_agent(store):
+    # #1758 : le fournisseur d'une définition entre dans l'`Agent` exécuté.
+    store.ecrire(_definition(nom="local", fournisseur="openai", modele="llama3:8b"))
+    store.ecrire(_definition(nom="suit"))
+
+    agents = {a.nom: a for a in catalogue(store)}
+
+    assert agents["local"].fournisseur == "openai"
+    assert agents["suit"].fournisseur is None
 
 
 # --- ③ Routage : un agent personnalisé est assignable par les règles ------------------

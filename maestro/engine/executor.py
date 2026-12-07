@@ -68,7 +68,7 @@ from typing import Any, Protocol
 
 from maestro.agents.accords import Accord
 from maestro.agents.capacity import CapacityStore, InstancesDerivees, JaugeInstances
-from maestro.agents.catalog import GABARITS_DU_CODE, Agent
+from maestro.agents.catalog import GABARITS_DU_CODE, MODELE_EXECUTANT_DEFAUT, Agent
 from maestro.agents.fiche_outillee import runtime_outille
 from maestro.agents.mcp import McpStore, ServeurMcp
 from maestro.agents.mcp_registry import RegistreMcp
@@ -82,6 +82,7 @@ from maestro.agents.playbooks import PlaybookStore, PlaybookVersion
 from maestro.agents.runtime import AgentRuntime, AttenteReprise
 from maestro.agents.secrets import SecretStore
 from maestro.agents.store import AgentStore, catalogue_du_projet
+from maestro.config import Settings, load_settings
 from maestro.decideur import Decideur
 from maestro.decision_humaine import avec_consignes, consigne_de
 from maestro.deliberation import (
@@ -1041,8 +1042,13 @@ class LocalExecutor(TaskExecutor):
         plafonds: Plafonds | None = None,
         redacteur: CommitDrafter | None = None,
         attente_limite: AttenteLimite | None = None,
+        reglages: Callable[[], Settings] | None = None,
     ) -> None:
         self._provider = provider
+        # Les réglages du poste, relus à chaque tâche dont l'agent a choisi un autre
+        # fournisseur que celui du run (#1758) : c'est sur eux que ce fournisseur se
+        # construit. Un test y passe les siens.
+        self._reglages = reglages
         # Qui rédige le message d'une fusion dans la convention de commit du projet
         # (#1507) — le modèle du run, appelé seulement quand le projet en a une. Un
         # double de test le remplace ; sans convention, il n'est jamais appelé.
@@ -1947,6 +1953,18 @@ class LocalExecutor(TaskExecutor):
             and result.prerequis is not None
         )
 
+    def _modele_du_verificateur(self, agent: Agent) -> str:
+        """Le modèle que le vérificateur demande pour juger le travail de `agent` (#1758).
+
+        Le vérificateur parle au fournisseur du run. Il prend le modèle de l'agent
+        quand c'est aussi ce fournisseur qui l'exécute ; un agent confié à un autre
+        fournisseur a un modèle que celui du run ne sert pas, et le vérificateur
+        garde alors le défaut du run.
+        """
+        if agent.fournisseur is None or agent.fournisseur == self._provider.name:
+            return agent.modele
+        return self._modele or MODELE_EXECUTANT_DEFAUT
+
     def _recette(
         self,
         task: Task,
@@ -1982,7 +2000,7 @@ class LocalExecutor(TaskExecutor):
         return Recette(
             verificateur=self._verificateur,
             tache=task,
-            modele=agent.modele,
+            modele=self._modele_du_verificateur(agent),
             amont=tuple(
                 Amont(tache_id=dep.task_id, titre=dep.titre, role=dep.role)
                 for dep in dependances
@@ -2443,7 +2461,31 @@ class LocalExecutor(TaskExecutor):
         except ValueError:
             return None
 
-    def _runtime_de(self, agent: Agent) -> AgentRuntime | None:
+    def _executant(self, agent: Agent) -> tuple[ModelProvider, Agent]:
+        """Le fournisseur qui exécute `agent`, et l'agent muni du modèle qu'on lui demande (#1758).
+
+        Ce qui a été choisi pour l'agent l'emporte ; le fournisseur et le modèle du
+        run ne sont que le défaut de celui qui ne choisit rien. Un choix qui ne peut
+        pas servir lève `ReglageAgentRefuse` (une `ValueError`), dont le message est
+        le motif. La règle vit dans `maestro.providers.factory.executant_de_l_agent` ;
+        importée ici à l'appel, parce que la fabrique tire les adaptateurs et leur SDK.
+        """
+        if agent.fournisseur is None and not agent.modele_choisi:
+            return self._provider, agent
+        from maestro.providers.factory import executant_de_l_agent
+
+        fournisseur, modele = executant_de_l_agent(
+            self._provider,
+            fournisseur=agent.fournisseur,
+            modele=agent.modele,
+            modele_choisi=agent.modele_choisi,
+            reglages=self._reglages if self._reglages is not None else load_settings,
+        )
+        return fournisseur, agent if modele == agent.modele else replace(agent, modele=modele)
+
+    def _runtime_de(
+        self, agent: Agent, fournisseur: ModelProvider | None = None
+    ) -> AgentRuntime | None:
         """Le runtime outillé de `agent`, **dérivé de sa fiche** à chaque tâche (#1037).
 
         Même relecture à chaud que les playbooks, les serveurs MCP et les politiques, et
@@ -2464,7 +2506,7 @@ class LocalExecutor(TaskExecutor):
         """
         if self._runtimes is not None:
             return self._runtimes.get(agent.nom)
-        return runtime_outille(self._provider, agent)
+        return runtime_outille(fournisseur if fournisseur is not None else self._provider, agent)
 
     def _playbook_courant(
         self, agent: str, projet_id: str | None = None
@@ -2969,6 +3011,20 @@ class LocalExecutor(TaskExecutor):
           Le poser rendrait à la tâche du temps qu'elle n'a pas payé.
         """
         deliberation = deliberation if deliberation is not None else Deliberation()
+        # Le fournisseur et le modèle qui exécutent l'agent (#1758), tranchés avant
+        # tout le reste : un choix qui ne peut pas servir n'a ni validation à
+        # demander ni délai à armer, et son refus ne coûte aucun appel de modèle.
+        try:
+            fournisseur, agent = self._executant(agent)
+        except ValueError as refus_du_reglage:
+            return _echec(
+                task,
+                agent=agent.nom,
+                role=agent.role,
+                score=score,
+                erreur=str(refus_du_reglage),
+                rattrapable=False,
+            )
         credit = deliberation.credit
         # La validation d'une tâche sensible (#9) est du temps d'arbitrage comme
         # un autre — le journal doit le dire (#584) —, mais elle précède
@@ -2989,12 +3045,12 @@ class LocalExecutor(TaskExecutor):
         if timeout_s is None:
             return await self._realise(
                 agent, task, description, score, playbook, serveurs_mcp, politique,
-                journal, deliberation, suivi, recette, blocages,
+                journal, deliberation, suivi, recette, blocages, fournisseur,
             )
         realisation = asyncio.create_task(
             self._realise(
                 agent, task, description, score, playbook, serveurs_mcp, politique,
-                journal, deliberation, suivi, recette, blocages,
+                journal, deliberation, suivi, recette, blocages, fournisseur,
             ),
             name=f"maestro-realisation:{task.id}",
         )
@@ -3506,6 +3562,7 @@ class LocalExecutor(TaskExecutor):
         suivi: SuiviChecklist,
         recette: Recette | None = None,
         blocages: list[str] | None = None,
+        fournisseur: ModelProvider | None = None,
     ) -> TaskResult:
         """Produit le livrable de `task` et le mue en `TaskResult` (échec consigné, jamais levé).
 
@@ -3581,7 +3638,7 @@ class LocalExecutor(TaskExecutor):
             try:
                 sortie, fichiers = await self._produce(
                     agent, task, description, playbook, serveurs_mcp, politique, journal,
-                    suivi, deliberation, recette, blocages,
+                    suivi, deliberation, recette, blocages, fournisseur,
                 )
             except LivraisonNonTenue as exc:
                 # La boucle de vérification s'est arrêtée sans vert (#1177) : la
@@ -4472,6 +4529,7 @@ class LocalExecutor(TaskExecutor):
         deliberation: Deliberation | None = None,
         recette: Recette | None = None,
         blocages: list[str] | None = None,
+        fournisseur: ModelProvider | None = None,
     ) -> tuple[str, tuple[ProducedFile, ...]]:
         """Produit le livrable de `task` : le runtime outillé de l'agent, sinon texte.
 
@@ -4579,7 +4637,10 @@ class LocalExecutor(TaskExecutor):
         vaut None et le runtime livre la première livraison, comme avant.
         """
         deliberation = deliberation if deliberation is not None else Deliberation()
-        runtime = self._runtime_de(agent)
+        # Le fournisseur qui exécute l'agent (#1758) — celui du run quand l'appelant
+        # ne l'a pas résolu (un appel direct, hors de `_realise_gardee`).
+        fournisseur = fournisseur if fournisseur is not None else self._provider
+        runtime = self._runtime_de(agent, fournisseur)
         if runtime is not None:
             projet = self._projet(task)
             # Ce que Maestro sait de la machine (#1403), constaté une fois pour le run
@@ -4712,18 +4773,18 @@ class LocalExecutor(TaskExecutor):
         # pourra cocher la checklist, et la clôture le dira au lieu de rapporter
         # un écart que l'agent n'avait aucun moyen de combler.
         if suivi is not None:
-            suivi.sans_releve(self._provider.name)
+            suivi.sans_releve(fournisseur.name)
         # Le mot-clé ne part que s'il a quelque chose à dire (#253) : sur un
         # fournisseur qui n'annonce aucun effort — le cas de tout adaptateur
         # texte-seul — l'appel est au bit près celui d'avant ce lot.
-        reglage = self._provider.effort_admis(agent.modele, agent.effort)
+        reglage = fournisseur.effort_admis(agent.modele, agent.effort)
         prompt = _build_task_prompt(description, task.output_format)
         a_la_limite = self._a_la_limite(task, agent, journal, deliberation.credit)
 
         async def livrer(message: str) -> str:
             while True:
                 try:
-                    return await self._provider.generate(
+                    return await fournisseur.generate(
                         message,
                         model=agent.modele,
                         system_prompt=(
