@@ -50,6 +50,7 @@ import {
   STATUT_BILAN_ILLISIBLE,
   STATUT_BILAN_MUET,
   STATUT_BILAN_RENDU,
+  STATUT_TEXT_FALLBACK,
   VALIDATION_APPROUVEE,
   VERIFICATION_IMPOSSIBLE,
   VERIFICATION_NON_TENUE,
@@ -166,6 +167,10 @@ function phraseEtapeAgent(evenement: Evenement): string {
       return evenement.detail
         ? `${qui ? `${qui} · ` : ""}${evenement.detail}`
         : `${qui ? `${qui} ` : ""}travaille sur ${quoi}`;
+    // The text fallback the person agreed to (#1759): the engine's sentence names
+    // it, the provider included — a text deliverable never reads as work done.
+    case STATUT_TEXT_FALLBACK:
+      return `${qui ? `${qui} · ` : ""}${evenement.detail || `Repli texte accordé : ${quoi}`}`;
     // Le moteur consigne la décision humaine sur l'étape `:validation`
     // (executor.py) — c'est la même information que `validation.decision`, vue
     // depuis le journal du run.
@@ -619,6 +624,9 @@ const STATUTS_DECISION = new Set([
   // ranger en erreur la noierait parmi les pannes, à côté de l'échec « à
   // assigner » de la tâche elle-même, qui, lui, en est bien une.
   "role_manquant",
+  // #1759: a text-only deliverable the person agreed to — the consequence of a
+  // decision, read with the decisions.
+  STATUT_TEXT_FALLBACK,
 ]);
 
 /** Les deux canaux qui *sont* une décision humaine, quel que soit leur statut. */

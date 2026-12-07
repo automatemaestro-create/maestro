@@ -22,6 +22,7 @@ import asyncio
 import json
 
 import pytest
+from agreed_text_fallback import text_by_design
 from fastapi.testclient import TestClient
 
 from maestro.agents.catalog import GABARITS_DU_CODE, Agent
@@ -403,7 +404,10 @@ class ExecutantScenario(ModelProvider):
 def _moteur(executant, depot):
     """Boucle d'orchestration branchée sur `depot` (plan figé, tâche routée au développeur)."""
     return OrchestrationEngine(
-        executant, Orchestrator(PlanFige(), model="claude-opus-4-8"), playbooks=depot
+        executant,
+        Orchestrator(PlanFige(), model="claude-opus-4-8"),
+        playbooks=depot,
+        runtimes=text_by_design(executant),
     )
 
 

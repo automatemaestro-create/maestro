@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from maestro.config import ConfigError, Settings, load_settings
-from maestro.providers.base import Epreuve, ModelProvider
+from maestro.providers.base import Epreuve, ModelProvider, serves_tools
 from maestro.providers.claude import ClaudeProvider
 from maestro.providers.openai_compat import OpenAICompatProvider
 from maestro.providers.registry import UnknownProviderError
@@ -241,3 +241,23 @@ def _lus(reglages: Callable[[], Settings]) -> Settings:
         return reglages()
     except ConfigError as exc:
         raise ReglageAgentRefuse(f"Les réglages du poste sont illisibles : {exc}") from exc
+
+
+def tooled_providers(reglages: Callable[[], Settings] = load_settings) -> tuple[str, ...]:
+    """The providers configured on this machine that can drive a tooled agent (#1759).
+
+    What a task that must act can be handed to, when the provider chosen for its agent
+    cannot act: the names a person can pick in the agent's editor. Read on the verbs each
+    adapter serves (`serves_tools`), never on a list, and on the machine's settings as
+    they are now. Unreadable settings give an empty tuple: the proposal then says that no
+    such provider is configured, which is what the person can act on.
+    """
+    try:
+        settings = reglages()
+    except ConfigError:
+        return ()
+    return tuple(
+        nom
+        for nom, classe in sorted(_CLASSES.items())
+        if serves_tools(classe) and classe.configure(settings)
+    )

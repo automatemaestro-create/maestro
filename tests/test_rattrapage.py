@@ -23,6 +23,7 @@ import json
 from collections.abc import Awaitable, Callable
 
 import pytest
+from agreed_text_fallback import text_by_design
 
 from maestro.controltower.bridge import evenements_depuis_step
 from maestro.engine import (
@@ -192,6 +193,7 @@ def _moteur(
         questionneur=questionneur,
         bornes_question=BornesArbitrage(attente_s=attente_s),
         guardrails=guardrails,
+        runtimes=text_by_design(executant),
     )
 
 

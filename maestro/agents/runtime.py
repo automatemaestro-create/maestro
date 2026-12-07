@@ -233,6 +233,11 @@ class AgentRuntime:
         self._plafond_tours = plafond_tours if plafond_tours is not None else profile.plafond_tours
 
     @property
+    def provider(self) -> ModelProvider:
+        """The provider this runtime asks to drive the agent (`run_agent`)."""
+        return self._provider
+
+    @property
     def profile(self) -> RoleProfile:
         """Profil du rôle exécuté par ce runtime."""
         return self._profile

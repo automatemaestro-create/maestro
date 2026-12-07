@@ -47,6 +47,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from agreed_text_fallback import text_by_design
 
 from maestro.controltower.battement import VITALITE_VIVANT, vitalite
 from maestro.controltower.bridge import activer_publication
@@ -198,6 +199,7 @@ def _joue_une_tache_sensible(*, decision: bool = True) -> Partie:
             validateur=_ValidateurQuiPublie(recueil, decision),
             mots_sensibles=MOTS_SENSIBLES,
         ),
+        runtimes=text_by_design(executant),
     )
     handler = activer_publication(recueil.append)
     try:

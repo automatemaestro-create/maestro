@@ -28,6 +28,7 @@ import asyncio
 import json
 
 import pytest
+from agreed_text_fallback import AGREED
 
 from maestro.agents.catalog import GABARITS_DU_CODE, MODELE_EXECUTANT_DEFAUT
 from maestro.agents.store import (
@@ -317,6 +318,8 @@ def test_le_moteur_execute_l_agent_personnalise_par_le_chemin_texte(store):
         executant,
         Orchestrator(ConstantProvider(plan), model="claude-opus-4-8"),
         agents=catalogue(store),
+        # The text path of a text-only double, agreed to (#1759).
+        guardrails=AGREED,
     )
 
     rapport = asyncio.run(moteur.run("Documenter l'API"))

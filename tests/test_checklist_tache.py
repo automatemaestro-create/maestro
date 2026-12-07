@@ -59,6 +59,7 @@ import json
 from pathlib import Path
 
 import pytest
+from agreed_text_fallback import AGREED
 from fastapi.testclient import TestClient
 
 from maestro.agents import DEVELOPER_PROFILE, AgentRuntime
@@ -96,7 +97,7 @@ from maestro.orchestrator.schema import Task
 from maestro.providers import checklist as checklist_mod
 from maestro.providers import claude as claude_mod
 from maestro.providers.arbitrage import NOM_SERVEUR
-from maestro.providers.base import Credentials, ModelProvider, UnsupportedCapability
+from maestro.providers.base import Credentials, ModelProvider
 from maestro.providers.claude import ClaudeProvider, _outil_checklist, _outils_maestro
 from maestro.telemetry.journal import RunJournal
 
@@ -206,7 +207,8 @@ def _executeur(provider: ModelProvider, *, outille: bool = True, relance=None) -
     runtimes = (
         {DEVELOPER_PROFILE.nom: AgentRuntime(provider, DEVELOPER_PROFILE)} if outille else {}
     )
-    return LocalExecutor(provider, runtimes=runtimes, relance=relance)
+    # The person agreed (#1759): a text-only double then falls back, named.
+    return LocalExecutor(provider, runtimes=runtimes, relance=relance, guardrails=AGREED)
 
 
 def _joue(executeur: LocalExecutor, task: Task) -> RunJournal:
@@ -850,8 +852,10 @@ class FournisseurSansOutils(FournisseurChecklist):
 
     name = "texte-seul"
 
-    async def run_agent(self, prompt, **kw):
-        raise UnsupportedCapability("pas d'exécution outillée ici")
+    # The base verb, which refuses: a provider that cannot act does not override
+    # `run_agent` (overriding a verb is serving it, #1757), and that is how the
+    # engine knows before the task runs (#1759).
+    run_agent = ModelProvider.run_agent
 
 
 def _lignes_checklist(journal: RunJournal) -> list[str]:

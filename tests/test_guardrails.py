@@ -57,6 +57,7 @@ import asyncio
 import json
 
 import pytest
+from agreed_text_fallback import text_by_design
 
 from maestro.engine import DemandeValidation, Guardrails, OrchestrationEngine, executor
 from maestro.engine.guardrails import (
@@ -141,7 +142,11 @@ def _engine(*, exec_provider=None, plan_json=None, guardrails=None, max_parallel
     orchestrator = Orchestrator(planner, model="claude-opus-4-8")
     execu = exec_provider if exec_provider is not None else RecordingProvider()
     return OrchestrationEngine(
-        execu, orchestrator, guardrails=guardrails, max_parallele=max_parallele
+        execu,
+        orchestrator,
+        guardrails=guardrails,
+        max_parallele=max_parallele,
+        runtimes=text_by_design(execu),
     )
 
 

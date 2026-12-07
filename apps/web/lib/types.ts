@@ -2270,6 +2270,14 @@ export const CAUSE_TACHES_EN_ECHEC = "taches_en_echec";
 export const STATUT_ACTIVITE = "activite";
 
 /**
+ * The statut of an agreed **text fallback** (#1759): the task's provider cannot act
+ * (no files, commands or MCP servers), and the person accepted a text-only
+ * deliverable. Its line names that fallback, so a text deliverable is never read as
+ * work done in the project.
+ */
+export const STATUT_TEXT_FALLBACK = "text_fallback";
+
+/**
  * Le **régime du brief** d'un run (#320) : `sans` décompose l'objectif brut (le
  * comportement d'avant ce lot), `auto` rédige le brief et le décompose sans
  * attendre personne (lancement headless), `humain` arrête le run dessus jusqu'à

@@ -27,6 +27,7 @@ import time
 from typing import Any
 
 import pytest
+from agreed_text_fallback import text_by_design
 from fastapi.testclient import TestClient
 
 from maestro.controltower import ControlTowerState, Event, InMemoryEventBus, create_app
@@ -455,6 +456,7 @@ def _app_reelle(state: ControlTowerState, depensier: _Depensier) -> TestClient:
             guardrails=reglages["guardrails"],
             max_parallele=reglages["max_parallele"],
             arbitre_plafond=reglages["arbitre_plafond"],
+            runtimes=text_by_design(depensier),
         )
 
     return TestClient(create_app(bus=InMemoryEventBus(), state=state, fabrique_moteur=fabrique))
