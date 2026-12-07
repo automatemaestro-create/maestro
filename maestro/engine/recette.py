@@ -112,6 +112,9 @@ DOSSIER_RECETTE = f"{DOSSIER_ATELIER}/recette"
 STATUT_RECETTE_TENUE = "recette_tenue"
 STATUT_RECETTE_NON_TENUE = "recette_non_tenue"
 STATUT_RECETTE_IMPOSSIBLE = "recette_impossible"
+#: Every criterion holds, but part of what holds stays a text by agreement (#1764): the
+#: run's issue is then to report those texts in the project — never `recette_tenue`.
+STATUT_RECETTE_TEXT_TO_REPORT = "recette_text_to_report"
 
 #: Ce qu'un critère est devenu, tel que la personne le lit.
 _MOTS = {CONSTAT_TENU: "tenu", CONSTAT_NON_TENU: "non tenu", CONSTAT_NON_JOUE: "non vérifiable"}
@@ -176,12 +179,17 @@ class RecetteDuRun:
     aboutie, vérificateur en panne, plafond de dépense atteint) — chaque critère
     est alors non vérifiable, avec ce motif. `fichier` est où elle s'est écrite dans
     le projet (chemin absolu), `ecriture` pourquoi elle ne s'y est pas écrite.
+
+    `text_to_report` (#1764) names the tasks whose deliverable stayed a text by the
+    person's agreement (#1759): the acceptance judged them on their text, and they
+    remain to be reported in the project.
     """
 
     constats: tuple[Constat, ...]
     empechement: str = ""
     fichier: str = ""
     ecriture: str = ""
+    text_to_report: tuple[str, ...] = ()
 
     @property
     def tenus(self) -> tuple[Constat, ...]:
@@ -209,7 +217,7 @@ class RecetteDuRun:
         if self.non_tenus:
             return STATUT_RECETTE_NON_TENUE
         if self.constats and len(self.tenus) == len(self.constats):
-            return STATUT_RECETTE_TENUE
+            return STATUT_RECETTE_TEXT_TO_REPORT if self.text_to_report else STATUT_RECETTE_TENUE
         return STATUT_RECETTE_IMPOSSIBLE
 
     def resume(self) -> str:
@@ -233,6 +241,12 @@ class RecetteDuRun:
             phrase += f" — recette non jouée : {self.empechement}"
         elif self.non_verifiables and not self.non_tenus:
             phrase += " — aucun constaté non tenu"
+        if self.text_to_report and not self.empechement:
+            noms = " ; ".join(f"« {titre} »" for titre in self.text_to_report)
+            phrase += (
+                f" — rendu en partie en texte, à reporter dans le projet : {noms} "
+                "(livrable texte accordé, rien n'en est écrit dans le projet)"
+            )
         return phrase
 
     def preuves(self) -> str:
@@ -287,6 +301,7 @@ class RecetteDuRun:
             "constats": [c.to_dict() for c in self.constats],
             "fichier": self.fichier,
             "ecriture": self.ecriture,
+            "text_to_report": list(self.text_to_report),
         }
 
     @classmethod
@@ -301,6 +316,11 @@ class RecetteDuRun:
             empechement=str(data.get("empechement") or ""),
             fichier=str(data.get("fichier") or ""),
             ecriture=str(data.get("ecriture") or ""),
+            text_to_report=tuple(
+                str(titre)
+                for titre in (data.get("text_to_report") or ())
+                if isinstance(titre, str) and titre
+            ),
         )
 
 
@@ -377,7 +397,10 @@ async def recetter(
             essai += 1
     if verdict.empechement:
         return recette_non_jouee(criteres, verdict.empechement)
-    return RecetteDuRun(constats=par_critere(criteres, verdict.constats))
+    return RecetteDuRun(
+        constats=par_critere(criteres, verdict.constats),
+        text_to_report=tuple(titre for titre, _ in livraison.agreed_texts),
+    )
 
 
 def constats_anterieurs(

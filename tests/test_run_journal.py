@@ -64,7 +64,8 @@ RUN = "run-journalise"
 PROJET = "prj-0003"
 TRANSVERSE = "tous"
 
-#: Les douze champs qu'une entrée porte en JSON — `rang` n'en fait pas partie.
+#: Les treize champs qu'une entrée porte en JSON — `rang` n'en fait pas partie ;
+#: `verdict` est le code de la vérification que l'événement portait (#1764).
 CHAMPS_ENTREE = {
     "id",
     "type",
@@ -78,6 +79,7 @@ CHAMPS_ENTREE = {
     "description",
     "projet_id",
     "horodatage",
+    "verdict",
 }
 
 
@@ -133,7 +135,7 @@ def test_l_identifiant_derive_du_rang_et_se_lit():
     assert identifiant_entree(123456) == f"{PREFIXE_ENTREE}123456"
 
 
-def test_une_entree_porte_douze_champs_et_pas_son_rang():
+def test_une_entree_porte_treize_champs_et_pas_son_rang():
     """`rang` est la clé de départage du tri, jamais une donnée du client."""
     entree = EntreeJournal.depuis(evenement(titre="Planification"), rang=3)
 

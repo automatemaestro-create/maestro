@@ -990,6 +990,25 @@ replient en lignes en dessous, au lieu d'être toutes tassées de front.
 > ne demande rien. Vérification :
 > [`tests/test_text_fallback_consent.py`](../tests/test_text_fallback_consent.py) et
 > `apps/web/tests/text-fallback.test.tsx`.
+>
+> **Un livrable texte accordé se juge sur son texte, et reste à reporter (#1764).** Une
+> fois le repli accordé, la vérification sait que le texte **est** le livrable : elle
+> n'attend aucun fichier et juge le fond sur le texte. Un texte qui tient ne se dit jamais
+> « Vérifiée » ni « Terminée », puisque rien n'est écrit dans le projet : sa vérification
+> rend un verdict à part, **« Rendu en texte, à reporter dans le projet »** (statut
+> `verification_text_to_report`, ton d'information). La carte du Kanban et le badge du
+> nœud au Pipeline portent ce mot à la place de « Terminée » (la tâche garde l'état
+> `terminee`, docs/45 §5 : c'est le mot qui la dément, comme pour #1111) ; le fil et le
+> journal du run disent « *agent* a rendu « *tâche* » en texte — à reporter dans le
+> projet » — l'entrée du journal garde pour cela le code du verdict (`verdict`), rien de
+> plus ; le détail de la tâche montre le verdict et, dessous, le **texte à reporter**. La
+> recette du run lit ces textes à part et rend, si tout tient, « rendu en partie en
+> texte, à reporter dans le projet » (statut `recette_text_to_report`) ; le bilan de fin
+> de run donne l'issue « rendue en texte, à reporter dans le projet » et cite le texte
+> dans une pièce à part, « Reste à reporter dans le projet le texte rendu par … ». Un
+> texte qui ne tient pas reste « non tenu » et revient à l'agent. Vérification :
+> [`tests/test_agreed_text_verification.py`](../tests/test_agreed_text_verification.py),
+> `apps/web/tests/text-to-report.test.tsx` et `apps/web/tests/pipeline.test.tsx`.
 
 > **Ce qui reste non coché à la clôture se dit (#944).** Un agent conclut souvent
 > sans cocher sa dernière ligne : la tâche 4 du run du
@@ -5402,7 +5421,7 @@ Trois décisions à connaître avant d'y toucher :
 - **On ne relit pas le journal durable à chaque requête.** `EventLog.relire()` rend *tout*
   l'historique (`LRANGE 0 -1` + un `json.loads` par événement) : ouvrir la page Journal pendant un
   run parallèle paierait ce prix à chaque affichage.
-- **Volumétrie** : une entrée ne garde que les douze champs de texte que la ligne montre — les
+- **Volumétrie** : une entrée ne garde que les treize champs de texte que la ligne montre — les
   charges lourdes d'un événement (`usage`, `brief`, `sources`, `diff`) restent dehors, lisibles là
   où elles ont un sens (§6.1, résumé d'un run). Le reste est tenu par le contrat : pagination
   obligatoire et bornes de période. La **rétention n'est pas bornée**, comme pour le journal

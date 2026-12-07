@@ -54,6 +54,10 @@ export function evenementDepuisEntree(entree: EntreeJournal): Evenement {
     ticket: null,
     projet_id: entree.projet_id,
     horodatage: entree.horodatage,
+    // The verdict code only: enough for the phrase to say « à reporter » (#1764).
+    ...(entree.verdict
+      ? { verification: { statut: entree.verdict, resume: "", constats: [] } }
+      : {}),
   };
 }
 

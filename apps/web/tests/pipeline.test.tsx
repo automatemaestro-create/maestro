@@ -78,6 +78,7 @@ import {
   EVENEMENT_AGENT_ACTIVITE,
   STATUT_EN_ATTENTE_VALIDATION,
   type GrapheRun,
+  VERIFICATION_TEXT_TO_REPORT,
   type PageJournal,
   type Tache,
 } from "@/lib/types";
@@ -856,6 +857,46 @@ describe("le nœud, tel qu'on le lit", () => {
       "non rapportée à la clôture",
     );
     expect(within(etapes).getByText(/Lister les entités/)).toHaveTextContent("terminée");
+  });
+
+  it("dit « à reporter » d'un livrable rendu en texte par accord, jamais « Terminée »", async () => {
+    // #1764 : la tâche reste `terminee` (aucun état nouveau, docs/45 §5), mais
+    // rien n'est écrit dans le projet — son badge le dit, comme sa carte au Kanban.
+    lecture.graphe = grapheDeReference({
+      noeuds: [
+        noeudGrapheFactice({
+          id: "schema",
+          titre: "Schéma SQL",
+          niveau: 0,
+          statut: "terminee",
+          compartiment: "terminees",
+        }),
+      ],
+      aretes: [],
+      niveaux: [["schema"]],
+    });
+    lecture.taches = [
+      tacheFactice({
+        id: "schema",
+        titre: "Schéma SQL",
+        statut: "terminee",
+        verification: {
+          statut: VERIFICATION_TEXT_TO_REPORT,
+          resume: "",
+          constats: [],
+          text_to_report: "CREATE TABLE contacts (id INTEGER PRIMARY KEY);",
+        },
+      }),
+    ];
+    monter();
+
+    const pipeline = await pipelineCharge();
+    const badge = await within(pipeline).findByText(
+      libelleStatut(VERIFICATION_TEXT_TO_REPORT),
+    );
+    const noeud = badge.closest("article");
+    expect(noeud).not.toBeNull();
+    expect(noeud).not.toHaveTextContent("Terminée");
   });
 });
 

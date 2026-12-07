@@ -478,7 +478,13 @@ def evenements_depuis_step(record: Mapping[str, Any]) -> tuple[Event, ...]:  # n
     # `recette` : ailleurs, rien — donc None, et la projection ne touche à rien de
     # ce que la tâche ou le run montrait déjà.
     verification = record.get("verification")
-    porte_un_verdict = etape.endswith(_SUFFIXE_VERIFICATION) or etape == STEP_ACCEPTANCE
+    # The issue of a task rendered as text by agreement carries its verdict too (#1764):
+    # « terminée » is read with « à reporter dans le projet ».
+    porte_un_verdict = (
+        etape.endswith(_SUFFIXE_VERIFICATION)
+        or etape == STEP_ACCEPTANCE
+        or type_evenement == EVENEMENT_TACHE_STATUT
+    )
     # La cadence du run (#1298), portée par la seule étape `cadence`.
     cadence = record.get("cadence") if etape == _ETAPE_CADENCE else None
     return (

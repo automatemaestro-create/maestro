@@ -30,6 +30,7 @@ import {
   VERIFICATION_IMPOSSIBLE,
   VERIFICATION_NON_TENUE,
   VERIFICATION_TENUE,
+  VERIFICATION_TEXT_TO_REPORT,
   type Tache,
 } from "@/lib/types";
 
@@ -81,13 +82,16 @@ export type VerificationAffichee = {
   statut:
     | typeof VERIFICATION_TENUE
     | typeof VERIFICATION_NON_TENUE
-    | typeof VERIFICATION_IMPOSSIBLE;
+    | typeof VERIFICATION_IMPOSSIBLE
+    | typeof VERIFICATION_TEXT_TO_REPORT;
   resume: string;
   empechement: string;
   livraison: number | null;
   renvoi: string;
   constats: ConstatAffiche[];
   tenus: number;
+  /** The text left to report in the project (#1764) — empty when none is. */
+  texteAReporter: string;
 };
 
 /** Le détail complet d'une tâche, normalisé. `vide` : il n'y a rien à ouvrir. */
@@ -291,6 +295,7 @@ export function verificationDe(tache: Tache): VerificationAffichee | null {
   const tenus = constats.filter((c) => c.etat === CONSTAT_TENU).length;
   const statutBrut = texte(brute.statut);
   const statut: VerificationAffichee["statut"] =
+    statutBrut === VERIFICATION_TEXT_TO_REPORT ||
     statutBrut === VERIFICATION_TENUE ||
     statutBrut === VERIFICATION_NON_TENUE ||
     statutBrut === VERIFICATION_IMPOSSIBLE
@@ -309,7 +314,20 @@ export function verificationDe(tache: Tache): VerificationAffichee | null {
     renvoi: texte(brute.renvoi),
     constats,
     tenus,
+    texteAReporter:
+      statut === VERIFICATION_TEXT_TO_REPORT && typeof brute.text_to_report === "string"
+        ? brute.text_to_report.trim()
+        : "",
   };
+}
+
+/**
+ * Is this task rendered as text by agreement, still to report in the project (#1764)?
+ * Its state stays `terminee` (docs/45 §5): it is the word on screen that says it is not
+ * done in the project.
+ */
+export function aReporterDansLeProjet(tache: Tache): boolean {
+  return tache.verification?.statut === VERIFICATION_TEXT_TO_REPORT;
 }
 
 /**

@@ -29,7 +29,7 @@ alimenté une fois — par le rejeu au démarrage, puis par la pompe au fil de l
 et ne relit plus jamais.
 
 Volumétrie, puisque la question est au ticket : une entrée ne garde **que ce que
-la ligne du journal dit** (douze champs de texte), et laisse derrière elle les
+la ligne du journal dit** (treize champs de texte), et laisse derrière elle les
 charges lourdes d'un événement — `usage`, `brief`, `sources`, `diff`. Le reste est
 tenu par le contrat lui-même : pagination obligatoire (défaut 50, plafond dur
 200 — au-delà, `422`) et bornes de période. La rétention n'est **pas** bornée ici,
@@ -100,7 +100,9 @@ class EntreeJournal:
     `diff` sont les charges lourdes d'un événement, n'apparaissent sur aucune
     ligne du journal, et une page de 200 entrées doit rester une page. Elles
     restent lisibles là où elles ont un sens — le résumé d'un run
-    (`GET /api/executions/{run_id}`) et les coûts.
+    (`GET /api/executions/{run_id}`) et les coûts. De la vérification, seul son
+    **code** entre (`verdict`) : l'issue d'une tâche rendue en texte par accord
+    se dit « à reporter dans le projet », jamais « terminée » (#1764).
 
     `rang` est l'ordre d'arrivée dans le journal ; il **ne sort pas** en JSON —
     c'est la clé de départage du tri, que l'identifiant ne peut pas assurer (voir
@@ -119,6 +121,7 @@ class EntreeJournal:
     description: str = ""
     projet_id: str | None = None
     horodatage: str = ""
+    verdict: str = ""
 
     @property
     def id(self) -> str:
@@ -141,6 +144,7 @@ class EntreeJournal:
             description=event.description,
             projet_id=event.projet_id,
             horodatage=event.horodatage,
+            verdict=str((event.verification or {}).get("statut") or ""),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -158,6 +162,7 @@ class EntreeJournal:
             "description": self.description,
             "projet_id": self.projet_id,
             "horodatage": self.horodatage,
+            "verdict": self.verdict,
         }
 
     def cle_tri(self, tri: str) -> tuple[str, int]:
