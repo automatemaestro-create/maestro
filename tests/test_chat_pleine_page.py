@@ -37,6 +37,7 @@ import asyncio
 import io
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -628,6 +629,49 @@ def test_ecrire_dans_une_ancienne_la_ramene_en_tete(client_chat):
 
     listees = client_chat.get("/api/chat/qa/conversations").json()["conversations"]
     assert [carte["id"] for carte in listees] == [CONVERSATION_ORIGINE, neuve["id"]]
+
+
+def test_two_activities_in_the_same_instant_keep_their_order(tmp_path):
+    """Deux activités au **même** horodatage restent dans l'ordre où elles ont eu
+    lieu (#1760) — horloge figée injectée, donc sans rien devoir à la résolution
+    de l'horloge du poste ni à la charge.
+
+    Le défaut : le départage se faisait à la date du fichier, que l'horloge d'un
+    système de fichiers grossière (un tic Linux) rend égale pour deux écritures
+    rapprochées ; l'ordre retombait alors sur l'ordre alphabétique des
+    identifiants, et `origine` passait devant la conversation qu'on venait
+    d'ouvrir.
+    """
+    frozen_ns = 1_796_000_000 * 10**9
+    store = ChatStore(tmp_path / "chat", horloge=lambda: frozen_ns)
+    instant = datetime.fromtimestamp(frozen_ns / 10**9, UTC).isoformat(timespec="seconds")
+
+    def say(conversation, contenu):
+        store.ajouter(
+            MessageChat(
+                agent="qa",
+                auteur=UTILISATEUR,
+                contenu=contenu,
+                horodatage=instant,
+                conversation=conversation,
+            )
+        )
+
+    def order():
+        return [carte.id for carte in store.conversations("qa")]
+
+    say(CONVERSATION_ORIGINE, "Bonjour")
+    opened = store.ouvrir("qa")
+    # Le fait de domaine ne départage rien : même seconde des deux côtés.
+    assert opened.derniere == store.conversations("qa")[1].derniere == instant
+    assert order() == [opened.id, CONVERSATION_ORIGINE]
+    assert store.courante("qa") == opened.id
+
+    say(CONVERSATION_ORIGINE, "Encore une chose")
+    assert order() == [CONVERSATION_ORIGINE, opened.id]
+
+    say(opened.id, "Tout autre chose")
+    assert order() == [opened.id, CONVERSATION_ORIGINE]
 
 
 def test_chaque_conversation_garde_son_fil(client_chat):

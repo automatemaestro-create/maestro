@@ -238,7 +238,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+import time
 import unicodedata
 import uuid
 from abc import ABC, abstractmethod
@@ -424,7 +426,7 @@ def _horodatage() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _nouvel_id_conversation() -> str:
+def _nouvel_id_conversation(instant_ns: int) -> str:
     """Un identifiant de conversation neuf, portant son instant d'ouverture (#694).
 
     Deux propriétés, et la seconde est la raison d'être de la forme : il est un
@@ -434,7 +436,16 @@ def _nouvel_id_conversation() -> str:
     qu'un JSONL antérieur à ce lot n'aurait de toute façon pas. Le suffixe
     aléatoire départage deux ouvertures dans la même seconde.
     """
-    return f"{datetime.now(UTC):%Y%m%dt%H%M%S}-{uuid.uuid4().hex[:6]}"
+    ouverture = datetime.fromtimestamp(instant_ns / 1_000_000_000, UTC)
+    return f"{ouverture:%Y%m%dt%H%M%S}-{uuid.uuid4().hex[:6]}"
+
+
+#: Le pas minimal entre deux activités inscrites (#1760) : une milliseconde,
+#: au-dessus de la résolution de NTFS (100 ns) et d'ext4 (1 ns).
+_PAS_ACTIVITE_NS = 1_000_000
+#: Le pas au-delà duquel on cesse de le grandir : deux secondes, la résolution
+#: des formats les plus grossiers (FAT).
+_PAS_ACTIVITE_MAX_NS = 2_000_000_000
 
 
 def _ouverture_de(identifiant: str) -> str:
@@ -2626,8 +2637,13 @@ class ChatStore:
     fichier antérieur.
     """
 
-    def __init__(self, racine: Path) -> None:
+    def __init__(self, racine: Path, horloge: Callable[[], int] = time.time_ns) -> None:
+        """`horloge` rend l'instant en nanosecondes : celui de l'activité qu'on
+        inscrit, et de l'ouverture qu'un identifiant neuf porte. Injectée, elle
+        se fige — c'est ce qui prouve un départage qui ne lui doit rien (#1760).
+        """
         self._racine = racine
+        self._horloge = horloge
 
     @property
     def racine(self) -> Path:
@@ -2656,6 +2672,7 @@ class ChatStore:
             # fil relu du disque perdrait le contenu des documents joints et
             # l'agent cesserait de les voir dès le tour suivant.
             fichier.write(json.dumps(message.to_ligne(), ensure_ascii=False) + "\n")
+        self._inscrire_activite(message.agent, message.conversation)
         return message
 
     def fil(self, agent: str, conversation: str | None = None) -> tuple[MessageChat, ...]:
@@ -2683,16 +2700,18 @@ class ChatStore:
         Jamais vide : `origine` en fait toujours partie, fût-elle vierge — un
         agent a toujours au moins la conversation qu'on lui ouvre en lui parlant.
 
-        L'ordre est celui de la **dernière activité**, et il se départage à la
-        milliseconde par la date du fichier. Ce second terme n'est pas un luxe :
-        les horodatages sont à la **seconde** (celle du journal, #8), or les deux
-        gestes que le lot doit distinguer se suivent en bien moins d'une seconde
-        — on ouvre une conversation *puis* on y écrit, on quitte une conversation
-        *puis* on retourne dans l'ancienne. Sans départage, l'ordre dépendrait
-        alors de l'ordre alphabétique des identifiants, c'est-à-dire de rien. Le
-        fait de domaine reste en tête de clé et décide seul dès qu'une seconde
-        s'est écoulée ; la date du fichier ne tranche que ce qu'il ne peut pas
-        voir.
+        L'ordre est celui de la **dernière activité**, et il se départage par la
+        date du fichier. Ce second terme n'est pas un luxe : les horodatages sont
+        à la **seconde** (celle du journal, #8), or les deux gestes à distinguer
+        se suivent en bien moins d'une seconde — on ouvre une conversation *puis*
+        on y écrit, on quitte une conversation *puis* on retourne dans
+        l'ancienne. Le fait de domaine reste en tête de clé et décide seul dès
+        qu'une seconde s'est écoulée ; la date du fichier ne tranche que ce qu'il
+        ne peut pas voir. Elle est **inscrite** par `_inscrire_activite`,
+        strictement croissante d'une activité à la suivante : la laisser au
+        système de fichiers, dont l'horloge peut rendre la même date à deux
+        écritures rapprochées, ferait retomber l'ordre sur celui des
+        identifiants (#1760).
         """
         cartes = [self._carte(agent, identifiant) for identifiant in self._identifiants(agent)]
         return tuple(
@@ -2724,14 +2743,36 @@ class ChatStore:
                 return carte.id
         return None
 
-    def _touchee(self, agent: str, conversation: str) -> float:
-        """Quand le fichier d'une conversation a été écrit pour la dernière fois.
+    def _touchee(self, agent: str, conversation: str) -> int:
+        """La date de la dernière activité inscrite sur une conversation, en nanosecondes.
 
-        `0.0` quand il n'existe pas — le cas d'une `origine` jamais servie, qui
-        n'a de toute façon aucune activité à faire valoir.
+        `0` quand son fichier n'existe pas — le cas d'une `origine` jamais servie,
+        qui n'a de toute façon aucune activité à faire valoir.
         """
         chemin = self._chemin(agent, conversation)
-        return chemin.stat().st_mtime if chemin.is_file() else 0.0
+        return chemin.stat().st_mtime_ns if chemin.is_file() else 0
+
+    def _inscrire_activite(self, agent: str, conversation: str) -> None:
+        """Date le fichier de `conversation` après toute activité déjà inscrite chez `agent`.
+
+        La date vient de l'horloge du dépôt, relevée d'un pas au-dessus de la plus
+        récente des conversations de l'agent quand l'horloge ne la dépasse pas :
+        deux activités consécutives sont ainsi ordonnées comme elles ont eu lieu,
+        même dans le même instant d'horloge (#1760). Le pas grandit tant que le
+        système de fichiers ne garde pas la date écrite strictement au-dessus :
+        sa résolution va de la nanoseconde à deux secondes selon le format.
+        """
+        chemin = self._chemin(agent, conversation)
+        precedente = max(
+            self._touchee(agent, identifiant) for identifiant in self._identifiants(agent)
+        )
+        pas = _PAS_ACTIVITE_NS
+        while True:
+            instant = max(self._horloge(), precedente + pas)
+            os.utime(chemin, ns=(instant, instant))
+            if chemin.stat().st_mtime_ns > precedente or pas >= _PAS_ACTIVITE_MAX_NS:
+                return
+            pas *= 10
 
     def courante(self, agent: str) -> str:
         """L'identifiant de la conversation la plus récente de `agent`.
@@ -2763,13 +2804,14 @@ class ChatStore:
         cartes = self.conversations(agent)
         if cartes[0].messages == 0:
             return cartes[0]
-        identifiant = _nouvel_id_conversation()
+        identifiant = _nouvel_id_conversation(self._horloge())
         chemin = self._chemin(agent, identifiant)
         while chemin.exists():  # deux ouvertures dans la même seconde
-            identifiant = _nouvel_id_conversation()
+            identifiant = _nouvel_id_conversation(self._horloge())
             chemin = self._chemin(agent, identifiant)
         chemin.parent.mkdir(parents=True, exist_ok=True)
         chemin.touch()
+        self._inscrire_activite(agent, identifiant)
         return self._carte(agent, identifiant)
 
     def agents(self) -> tuple[str, ...]:
