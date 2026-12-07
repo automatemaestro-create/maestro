@@ -20,6 +20,8 @@ from __future__ import annotations
 import asyncio
 import json
 
+from agreed_text_fallback import AGREED
+
 from maestro.controltower.bilan import FAMILLE_CHECKLIST, FAMILLE_USAGE, assembler_les_pieces
 from maestro.controltower.bridge import evenements_depuis_step
 from maestro.controltower.events import (
@@ -56,7 +58,6 @@ from maestro.engine.verification import (
 from maestro.orchestrator import Orchestrator
 from maestro.providers.base import ModelProvider
 from maestro.telemetry import RunJournal
-from tests.agreed_text_fallback import AGREED
 
 TASK_ID = "presentation"
 
