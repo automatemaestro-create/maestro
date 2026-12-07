@@ -976,6 +976,20 @@ replient en lignes en dessous, au lieu d'être toutes tassées de front.
 > vérifie, quand un ticket touche ce verbe : sa tâche doit finir à N/N par lui
 > ([docs/52](./52-decision-l-exercice-construit-remplace-les-scenarios-figes.md) ; le scénario S2
 > qui le gardait est parti avec le banc figé, #1572).
+>
+> **Et il le dit avant d'exécuter (#1759).** Une tâche confiée à un fournisseur qui ne
+> sait pas agir — ni fichiers, ni commandes, ni serveurs MCP — ne fait plus semblant :
+> avant qu'elle parte, le fil et la vue du run montrent une demande d'accord (la carte
+> de validation, « Motif » compris) qui nomme le fournisseur, ce qu'il ne sait pas faire,
+> et ce qui est proposé — un livrable texte seul, assumé comme tel, ou l'agent confié à
+> un fournisseur outillé du poste dans son éditeur. **Approuver** fait le repli — l'accord
+> vaut pour les reprises de cette tâche dans ce run, sans reposer la question —, et la
+> ligne « Repli texte accordé » (statut `text_fallback`, rangée avec les décisions) le
+> nomme au journal ; **Refuser**, ou personne pour répondre, arrête la tâche avant
+> tout appel de modèle, avec la même proposition dans son erreur. Un fournisseur outillé
+> ne demande rien. Vérification :
+> [`tests/test_text_fallback_consent.py`](../tests/test_text_fallback_consent.py) et
+> `apps/web/tests/text-fallback.test.tsx`.
 
 > **Ce qui reste non coché à la clôture se dit (#944).** Un agent conclut souvent
 > sans cocher sa dernière ligne : la tâche 4 du run du

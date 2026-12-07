@@ -63,6 +63,21 @@ class UnsupportedCapability(RuntimeError):
     """
 
 
+def serves_tools(provider: object) -> bool:
+    """Whether `provider` can drive a tooled agent (`run_agent`), read on the verb it overrides.
+
+    The contract of `FournisseurDisponible.outille` (#1757): **overriding a verb is serving
+    it**. A provider that does not override `ModelProvider.run_agent` cannot read or write
+    the project's files, run commands or mount MCP servers — the base refuses with
+    `UnsupportedCapability`. Read on the class, so it holds for a provider class or
+    instance and for a test double alike, and is known **before** anything is called
+    (#1759).
+    """
+    klass = provider if isinstance(provider, type) else type(provider)
+    verb = getattr(klass, "run_agent", None)
+    return verb is not None and verb is not ModelProvider.run_agent
+
+
 class TurnLimitReached(RuntimeError):
     """Levée quand une exécution agentique a épuisé son plafond de tours (#91).
 
@@ -685,7 +700,7 @@ class ModelProvider(ABC):
             modeles=cls.MODELES,
             modeles_libres=cls.MODELES_LIBRES,
             acces=cls.ACCES,
-            outille=cls.run_agent is not ModelProvider.run_agent,
+            outille=serves_tools(cls),
             images=cls.generate_with_images is not ModelProvider.generate_with_images,
         )
 

@@ -36,6 +36,7 @@ import logging
 from pathlib import Path
 
 import pytest
+from agreed_text_fallback import AGREED
 
 from maestro.agents import default_runtimes
 from maestro.engine import (
@@ -48,7 +49,7 @@ from maestro.engine import (
     TaskResult,
 )
 from maestro.orchestrator import Orchestrator, TaskValidationError
-from maestro.providers.base import ModelProvider
+from maestro.providers.base import ModelProvider, serves_tools
 from maestro.telemetry import (
     LOGGER_NAME,
     SECRET_MARKER,
@@ -160,7 +161,14 @@ def _engine(*, exec_provider=None, plan_json=None, max_parallele=None):
     planner = ConstantProvider(plan_json or _plan_json())
     orchestrator = Orchestrator(planner, model="claude-opus-4-8")
     execu = exec_provider if exec_provider is not None else RecordingProvider()
-    return OrchestrationEngine(execu, orchestrator, max_parallele=max_parallele)
+    # A text double runs text by design (#1759): no runtime, so no fallback to agree to.
+    # The fallback itself is exercised below and in tests/test_text_fallback_consent.py.
+    return OrchestrationEngine(
+        execu,
+        orchestrator,
+        max_parallele=max_parallele,
+        runtimes=None if serves_tools(execu) else {},
+    )
 
 
 # --- Critère ① : ≥3 tâches assignées et exécutées par les bons agents -----------------
@@ -443,10 +451,15 @@ def test_role_sans_runtime_livre_son_texte_meme_avec_fournisseur_outille():
 
 
 def test_fournisseur_texte_seul_replie_les_roles_outilles_sur_generate():
-    # Critère ④ : sans exécution outillée chez le fournisseur (UnsupportedCapability),
-    # developpeur et bdd livrent leur texte via generate() au lieu d'échouer.
+    # Critère ④ : sans exécution outillée chez le fournisseur, developpeur et bdd
+    # livrent leur texte via generate() au lieu d'échouer — depuis #1759, sur accord
+    # seulement (la personne l'a donné ici) ; la demande est prouvée dans
+    # tests/test_text_fallback_consent.py.
     provider = RecordingProvider()
-    report = asyncio.run(_engine(exec_provider=provider).run("Objectif"))
+    planner = ConstantProvider(_plan_json())
+    orchestrator = Orchestrator(planner, model="claude-opus-4-8")
+    engine = OrchestrationEngine(provider, orchestrator, guardrails=AGREED)
+    report = asyncio.run(engine.run("Objectif"))
 
     assert all(r.ok for r in report.resultats)
     assert len(provider.calls) == 3  # les 3 tâches sont passées par generate

@@ -34,6 +34,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from agreed_text_fallback import text_by_design
 
 from maestro.agents import DEVELOPER_PROFILE, AgentRuntime
 from maestro.engine import Guardrails, OrchestrationEngine
@@ -163,6 +164,7 @@ def _moteur(provider, plan, *, arbitre=None, plafond=0.01, max_parallele=1):
         guardrails=Guardrails(plafond_cout_usd=plafond),
         max_parallele=max_parallele,
         arbitre_plafond=arbitre,
+        runtimes=text_by_design(provider),
     )
 
 

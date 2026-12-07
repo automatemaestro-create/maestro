@@ -23,6 +23,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from agreed_text_fallback import AGREED
 
 from maestro.agents.catalog import Agent
 from maestro.config import Settings
@@ -122,7 +123,8 @@ def _task() -> Task:
 
 
 def _execute(run: ModelProvider, agent: Agent, settings: Settings):
-    executor = LocalExecutor(run, agents=(agent,), reglages=lambda: settings)
+    # The person agreed (#1759): an agent on a text-only provider then falls back.
+    executor = LocalExecutor(run, agents=(agent,), reglages=lambda: settings, guardrails=AGREED)
     return asyncio.run(executor.execute(_task(), [], RunJournal()))
 
 

@@ -52,6 +52,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from agreed_text_fallback import AGREED
 
 from maestro.agents import QA_PROFILE, AgentRuntime
 from maestro.agents.mcp import McpStore, ServeurMcp, resolus
@@ -196,11 +197,11 @@ def _plan_json(competences=("backend",)):
     )
 
 
-def _moteur(provider, store):
+def _moteur(provider, store, guardrails=None):
     """Boucle d'orchestration branchée sur le dépôt MCP (planification factice)."""
     planner = ConstantProvider(_plan_json())
     orchestrator = Orchestrator(planner, model="claude-opus-4-8")
-    return OrchestrationEngine(provider, orchestrator, mcp=store)
+    return OrchestrationEngine(provider, orchestrator, mcp=store, guardrails=guardrails)
 
 
 # --- ① Déclarations & dépôt (#104) : validation à la lecture ----------------------------
@@ -551,12 +552,12 @@ def test_la_declaration_s_applique_a_chaud_a_la_tache_suivante(store):
 
 
 def test_un_repli_texte_seul_execute_sans_serveurs(store):
-    # Un fournisseur sans run_agent retombe sur le livrable texte : le chemin
-    # texte n'expose aucun outil, MCP compris — la déclaration n'empêche rien.
+    # Un fournisseur sans run_agent retombe sur le livrable texte, sur accord (#1759) :
+    # le chemin texte n'expose aucun outil, MCP compris — la déclaration n'empêche rien.
     _ecrire_declaration(store.racine, "developpeur", [_stdio_brut("local", env={})])
     provider = TexteSeul()
 
-    rapport = asyncio.run(_moteur(provider, store).run("Objectif"))
+    rapport = asyncio.run(_moteur(provider, store, AGREED).run("Objectif"))
 
     assert rapport.resultats[0].ok
     assert provider.calls  # le livrable est bien passé par generate()

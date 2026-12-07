@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agreed_text_fallback import AGREED
 from fastapi.testclient import TestClient
 
 from maestro.controltower.app import create_app
@@ -205,7 +206,7 @@ def moteur(
     execution = execution if execution is not None else ProviderExecution()
     orchestrateur = Orchestrator(cadrage, model="claude-opus-4-8")
     return (
-        OrchestrationEngine(execution, orchestrateur, arbitre_brief=arbitre),
+        OrchestrationEngine(execution, orchestrateur, arbitre_brief=arbitre, guardrails=AGREED),
         cadrage,
         execution,
     )

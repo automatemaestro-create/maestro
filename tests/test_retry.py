@@ -38,6 +38,7 @@ from maestro.providers.base import (
     PlafondFluxDepasse,
     TurnLimitReached,
     UnsupportedCapability,
+    serves_tools,
 )
 from maestro.telemetry import (
     RunJournal,
@@ -148,7 +149,12 @@ def _engine(
     planner = ConstantProvider(plan_json or _plan_json())
     orchestrator = Orchestrator(planner, model="claude-opus-4-8")
     return OrchestrationEngine(
-        exec_provider, orchestrator, relance=relance, guardrails=guardrails
+        exec_provider,
+        orchestrator,
+        relance=relance,
+        guardrails=guardrails,
+        # A text double runs text by design (#1759): no fallback to agree to.
+        runtimes=None if serves_tools(exec_provider) else {},
     )
 
 

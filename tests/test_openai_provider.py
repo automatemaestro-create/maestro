@@ -18,6 +18,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from agreed_text_fallback import AGREED
 
 from maestro.config import ConfigError, Settings
 from maestro.engine.loop import OrchestrationEngine
@@ -518,7 +519,8 @@ def test_une_execution_aboutit_de_bout_en_bout_sur_l_endpoint_openai(endpoint, m
     monkeypatch.setenv("OPENAI_BASE_URL", endpoint.base_url)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-essai")
 
-    rapport = _run(OrchestrationEngine.default().run("Prototyper un mini-CRM"))
+    # The endpoint cannot act: its agents fall back on text, agreed to here (#1759).
+    rapport = _run(OrchestrationEngine.default(guardrails=AGREED).run("Prototyper un mini-CRM"))
 
     assert [r.task_id for r in rapport.reussies] == ["schema-contacts", "api-contacts"]
     assert rapport.echouees == () and rapport.bloquees == ()
@@ -533,6 +535,28 @@ def test_une_execution_aboutit_de_bout_en_bout_sur_l_endpoint_openai(endpoint, m
     # Les livrables portent la réponse de l'endpoint : le résultat vient bien de lui.
     (api,) = [r for r in rapport.resultats if r.task_id == "api-contacts"]
     assert "LIVRABLE (mistral-small-latest)" in api.sortie
+
+
+def test_with_no_one_to_ask_the_endpoint_tasks_stop_before_running(endpoint, monkeypatch):
+    """#1759: an OpenAI-compatible endpoint cannot act, and nobody agreed to a text fallback.
+
+    The default engine has no validator: the guardrail's fail-safe refuses, so the first
+    task stops **before** its model call, says why and what to do, and the next one is
+    blocked. Only the planning reached the endpoint.
+    """
+    endpoint.reponse_pour = _reponse_planificateur_ou_agent
+    monkeypatch.setenv("MAESTRO_PROVIDER", "openai")
+    monkeypatch.setenv("MAESTRO_MODEL", "mistral-small-latest")
+    monkeypatch.setenv("OPENAI_BASE_URL", endpoint.base_url)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-essai")
+
+    rapport = _run(OrchestrationEngine.default().run("Prototyper un mini-CRM"))
+
+    assert rapport.reussies == ()
+    (schema,) = [r for r in rapport.resultats if r.task_id == "schema-contacts"]
+    assert "Repli texte refusé" in (schema.erreur or "")
+    assert "« openai »" in (schema.erreur or "")
+    assert len(endpoint.requetes) == 1  # the plan, and nothing else
 
 
 # --- #1173 : chaque canal suit le fournisseur configuré --------------------------------

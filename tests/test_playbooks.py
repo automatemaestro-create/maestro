@@ -31,6 +31,7 @@ import json
 from pathlib import Path
 
 import pytest
+from agreed_text_fallback import AGREED
 
 from maestro.agents import default_runtimes
 from maestro.agents.catalog import GABARITS_DU_CODE
@@ -128,7 +129,7 @@ def _moteur(provider, store, *, competences=("backend",)):
     """Boucle d'orchestration branchée sur le dépôt (planification factice)."""
     planner = ConstantProvider(_plan_json(competences))
     orchestrator = Orchestrator(planner, model="claude-opus-4-8")
-    return OrchestrationEngine(provider, orchestrator, playbooks=store)
+    return OrchestrationEngine(provider, orchestrator, playbooks=store, guardrails=AGREED)
 
 
 def _agent_du_code(nom):

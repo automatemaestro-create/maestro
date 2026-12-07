@@ -25,6 +25,7 @@ import asyncio
 import json
 
 import pytest
+from agreed_text_fallback import AGREED
 
 from maestro.agents.store import AgentDefinition, AgentStore, catalogue
 from maestro.engine import OrchestrationEngine
@@ -158,6 +159,7 @@ def _execute(executant, store) -> None:
         executant,
         Orchestrator(ConstantProvider(_plan()), model="claude-opus-4-8"),
         agents=catalogue(store),
+        guardrails=AGREED,
     )
     rapport = asyncio.run(moteur.run("Documenter l'API"))
     (tache,) = rapport.resultats

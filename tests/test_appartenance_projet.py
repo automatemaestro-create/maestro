@@ -128,7 +128,9 @@ def _tache(id_: str, **extra) -> dict:
 
 def _moteur(plan: str) -> OrchestrationEngine:
     """Un moteur dont la planification comme l'exécution sont factices."""
-    return OrchestrationEngine(_Constant("LIVRABLE"), Orchestrator(_Constant(plan), model="m"))
+    return OrchestrationEngine(
+        _Constant("LIVRABLE"), Orchestrator(_Constant(plan), model="m"), runtimes={}
+    )
 
 
 def _evenement(**champs) -> Event:

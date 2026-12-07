@@ -446,6 +446,8 @@ const LIBELLES_STATUT: Record<string, string> = {
   // même personne qu'il faut — quelqu'un qui débloque, ou quelqu'un à recruter.
   blocage_signale: "Blocage signalé",
   role_manquant: "Rôle manquant",
+  // #1759: the provider cannot act, and the person agreed to a text deliverable.
+  text_fallback: "Repli texte accordé",
   // Ce qui est arrivé au **projet** quand la tâche s'est soldée (#705). Trois
   // libellés parce qu'il y a trois issues, et « rien à fusionner » en est une :
   // la taire rendrait invisible un run vert sur un projet resté vide (#568).

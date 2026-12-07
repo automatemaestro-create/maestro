@@ -22,6 +22,7 @@ import asyncio
 import json
 
 import pytest
+from agreed_text_fallback import text_by_design
 
 from maestro.agents.capacity import CapaciteAgent, CapacityStore
 from maestro.controltower.bridge import evenements_depuis_step
@@ -139,7 +140,11 @@ class TraceurProvider(ModelProvider):
 def _moteur(provider, *, plan, capacites=None, max_parallele=None):
     orchestrator = Orchestrator(PlanProvider(plan), model="claude-opus-4-8")
     return OrchestrationEngine(
-        provider, orchestrator, capacites=capacites, max_parallele=max_parallele
+        provider,
+        orchestrator,
+        capacites=capacites,
+        max_parallele=max_parallele,
+        runtimes=text_by_design(provider),
     )
 
 

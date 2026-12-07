@@ -630,6 +630,7 @@ def moteur_sur_plan(*taches: dict) -> OrchestrationEngine:
     return OrchestrationEngine(
         ProviderConstant("livrable"),
         Orchestrator(planificateur, model="claude-opus-4-8"),
+        runtimes={},
     )
 
 

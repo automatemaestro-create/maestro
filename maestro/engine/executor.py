@@ -138,6 +138,12 @@ from maestro.engine.recette import (
     recetter,
 )
 from maestro.engine.retry import PolitiqueRelance, est_transitoire
+from maestro.engine.text_fallback import (
+    TEXT_FALLBACK_STEP_NAME,
+    text_fallback_refused,
+    text_fallback_request,
+    text_fallback_sentence,
+)
 from maestro.engine.verification import (
     SUFFIXE_ETAPE_VERIFICATION,
     Amont,
@@ -178,7 +184,7 @@ from maestro.providers.base import (
     LimiteUsageAtteinte,
     McpServerUnavailable,
     ModelProvider,
-    UnsupportedCapability,
+    serves_tools,
     stderr_de,
 )
 from maestro.providers.courrier import Courrier
@@ -312,6 +318,12 @@ SUFFIXE_ETAPE_ACTIVITE = ":activite"
 #: la projection n'utilise que pour rafraîchir la dernière activité de l'agent
 #: (`_applique_activite`) — jamais le statut d'une tâche.
 STATUT_ACTIVITE = "activite"
+
+#: Statut of the activity line that names an agreed **text fallback** (#1759): the task
+#: runs on a provider that cannot act, and the person accepted a text-only deliverable.
+#: Its own word so that the thread and the run view name it, rather than reading it as
+#: one more gesture of the agent.
+STATUT_TEXT_FALLBACK = "text_fallback"
 
 #: Statut des **relevés d'usage** d'une tâche en cours (#835) — `<task.id>:usage`,
 #: le suffixe vivant avec le format de ligne (`maestro.telemetry.journal`,
@@ -1049,6 +1061,9 @@ class LocalExecutor(TaskExecutor):
         # fournisseur que celui du run (#1758) : c'est sur eux que ce fournisseur se
         # construit. Un test y passe les siens.
         self._reglages = reglages
+        # The text fallbacks agreed to, per (run, task, provider) (#1759): a task's
+        # retries in the same run do not ask the same question again.
+        self._text_fallback_agreed: set[tuple[str, str, str]] = set()
         # Qui rédige le message d'une fusion dans la convention de commit du projet
         # (#1507) — le modèle du run, appelé seulement quand le projet en a une. Un
         # double de test le remplace ; sans convention, il n'est jamais appelé.
@@ -3011,21 +3026,11 @@ class LocalExecutor(TaskExecutor):
           Le poser rendrait à la tâche du temps qu'elle n'a pas payé.
         """
         deliberation = deliberation if deliberation is not None else Deliberation()
-        # Le fournisseur et le modèle qui exécutent l'agent (#1758), tranchés avant
-        # tout le reste : un choix qui ne peut pas servir n'a ni validation à
-        # demander ni délai à armer, et son refus ne coûte aucun appel de modèle.
-        try:
-            fournisseur, agent = self._executant(agent)
-        except ValueError as refus_du_reglage:
-            return _echec(
-                task,
-                agent=agent.nom,
-                role=agent.role,
-                score=score,
-                erreur=str(refus_du_reglage),
-                rattrapable=False,
-            )
         credit = deliberation.credit
+        executant = await self._prepare_executant(agent, task, score, journal, credit)
+        if isinstance(executant, TaskResult):
+            return executant
+        fournisseur, agent, text_only = executant
         # La validation d'une tâche sensible (#9) est du temps d'arbitrage comme
         # un autre — le journal doit le dire (#584) —, mais elle précède
         # l'armement : le délai ne courait pas encore, il n'y a rien à lui rendre.
@@ -3045,12 +3050,12 @@ class LocalExecutor(TaskExecutor):
         if timeout_s is None:
             return await self._realise(
                 agent, task, description, score, playbook, serveurs_mcp, politique,
-                journal, deliberation, suivi, recette, blocages, fournisseur,
+                journal, deliberation, suivi, recette, blocages, fournisseur, text_only,
             )
         realisation = asyncio.create_task(
             self._realise(
                 agent, task, description, score, playbook, serveurs_mcp, politique,
-                journal, deliberation, suivi, recette, blocages, fournisseur,
+                journal, deliberation, suivi, recette, blocages, fournisseur, text_only,
             ),
             name=f"maestro-realisation:{task.id}",
         )
@@ -3204,6 +3209,148 @@ class LocalExecutor(TaskExecutor):
             # le moteur de lui-même.
             rattrapable=False,
         ), tuple(consignes)
+
+    async def _prepare_executant(
+        self,
+        agent: Agent,
+        task: Task,
+        score: int,
+        journal: RunJournal,
+        credit: CreditArbitrage,
+    ) -> tuple[ModelProvider, Agent, bool] | TaskResult:
+        """The provider and agent that execute the task, or the refusal that stops it.
+
+        Settled before anything else (#1758): a setting that cannot serve has no
+        validation to ask nor timeout to arm, and its refusal costs no model call. A
+        task meant to act, on a provider that cannot act (#1759), asks before anything
+        runs, and the text fallback only happens on consent; that waiting precedes the
+        timeout, like the sensitive-task validation. The returned flag says the task
+        runs on the text path.
+        """
+        try:
+            fournisseur, agent = self._executant(agent)
+        except ValueError as refus_du_reglage:
+            return _echec(
+                task,
+                agent=agent.nom,
+                role=agent.role,
+                score=score,
+                erreur=str(refus_du_reglage),
+                rattrapable=False,
+            )
+        text_only = self._lacks_tools(agent, fournisseur)
+        if text_only:
+            refus = await self._text_fallback_consent(
+                agent, task, score, journal, credit, fournisseur
+            )
+            if refus is not None:
+                return refus
+        return fournisseur, agent, text_only
+
+    def _lacks_tools(self, agent: Agent, fournisseur: ModelProvider) -> bool:
+        """Is `agent`'s task meant to act, on a provider that cannot act? (#1759)
+
+        A task is meant to act when its agent has a tooled runtime: it then runs in its
+        own workspace, with the project's files, commands and MCP servers — every agent
+        of the catalogue has one (#1037). What decides is the **structure**, never the
+        wording of the task: an injected runtime table without the agent is the only
+        text-by-design path, and asks nothing. The runtime's own provider is the one
+        read, since it is the one `run_agent` would be asked of.
+        """
+        runtime = self._runtime_de(agent, fournisseur)
+        return runtime is not None and not serves_tools(runtime.provider)
+
+    async def _text_fallback_consent(
+        self,
+        agent: Agent,
+        task: Task,
+        score: int,
+        journal: RunJournal,
+        credit: CreditArbitrage,
+        fournisseur: ModelProvider,
+    ) -> TaskResult | None:
+        """Ask, before the task runs, whether a text-only deliverable is acceptable (#1759).
+
+        The request goes through the human validation channel (`Guardrails`), so it
+        reaches the thread and the run view like any other, with what the run
+        proposes: a text-only deliverable, owned as such, or a tooled provider for the
+        agent. Its fail-safe is the guardrail's own: no one to ask, or a channel down,
+        refuses — the fallback is never silent. The decision is journaled under the
+        task's validation step, named `TEXT_FALLBACK_STEP_NAME`.
+
+        None when the person agreed; otherwise the failed result of the task, stopped
+        before any model call. Not retriable: rerunning it unchanged would ask again
+        the question that was just answered.
+
+        An agreement holds for the task in its run, on that provider: its retries
+        (relaunch, catch-up) fall back without asking again, and each attempt still
+        names the fallback in the journal.
+        """
+        from maestro.providers.factory import tooled_providers
+
+        cle = (journal.run_id if journal is not None else "", task.id, fournisseur.name)
+        if cle in self._text_fallback_agreed:
+            return None
+
+        tooled = tooled_providers(
+            self._reglages if self._reglages is not None else load_settings
+        )
+        raison = text_fallback_request(agent.nom, fournisseur.name, agent.modele, tooled)
+        demande = DemandeValidation(
+            task_id=task.id,
+            titre=task.title,
+            description=task.description,
+            agent=agent.nom,
+            role=agent.role,
+            raison=raison,
+            run_id=journal.run_id if journal is not None else "",
+            projet_id=task.project_id,
+            origine=ORIGINE_POLITIQUE,
+        )
+        with credit.attente():
+            approuve, detail = await self._guardrails.demande_validation(demande)
+        if journal is not None:
+            self._consigne_validation(
+                task,
+                agent=agent.nom,
+                role=agent.role,
+                nom=f"{TEXT_FALLBACK_STEP_NAME} — {task.title}",
+                raison=raison,
+                approuve=approuve,
+                detail=detail,
+                journal=journal,
+            )
+        if approuve:
+            self._text_fallback_agreed.add(cle)
+            return None
+        return _echec(
+            task,
+            agent=agent.nom,
+            role=agent.role,
+            score=score,
+            erreur=text_fallback_refused(detail, agent.nom, fournisseur.name, tooled),
+            rattrapable=False,
+        )
+
+    def _consigne_text_fallback(
+        self, task: Task, agent: Agent, fournisseur: ModelProvider, journal: RunJournal
+    ) -> None:
+        """Name the agreed text fallback in the journal, hence in the thread and run view (#1759).
+
+        An activity line of its own statut (`STATUT_TEXT_FALLBACK`): it does not move
+        the task, and the screen renders its sentence instead of a gesture.
+        """
+        journal.consigne(
+            etape=f"{task.id}{SUFFIXE_ETAPE_ACTIVITE}",
+            nom=task.title,
+            agent=agent.nom,
+            role=agent.role,
+            statut=STATUT_TEXT_FALLBACK,
+            entree="",
+            sortie=text_fallback_sentence(fournisseur.name),
+            usage=StepUsage(),
+            projet_id=task.project_id,
+        )
 
     def _arbitre(self, task: Task, agent: Agent, journal: RunJournal) -> Arbitre:
         """Le canal par lequel l'agent demande lui-même l'arbitrage (#582).
@@ -3563,6 +3710,7 @@ class LocalExecutor(TaskExecutor):
         recette: Recette | None = None,
         blocages: list[str] | None = None,
         fournisseur: ModelProvider | None = None,
+        text_only: bool = False,
     ) -> TaskResult:
         """Produit le livrable de `task` et le mue en `TaskResult` (échec consigné, jamais levé).
 
@@ -3638,7 +3786,7 @@ class LocalExecutor(TaskExecutor):
             try:
                 sortie, fichiers = await self._produce(
                     agent, task, description, playbook, serveurs_mcp, politique, journal,
-                    suivi, deliberation, recette, blocages, fournisseur,
+                    suivi, deliberation, recette, blocages, fournisseur, text_only,
                 )
             except LivraisonNonTenue as exc:
                 # La boucle de vérification s'est arrêtée sans vert (#1177) : la
@@ -4530,6 +4678,7 @@ class LocalExecutor(TaskExecutor):
         recette: Recette | None = None,
         blocages: list[str] | None = None,
         fournisseur: ModelProvider | None = None,
+        text_only: bool = False,
     ) -> tuple[str, tuple[ProducedFile, ...]]:
         """Produit le livrable de `task` : le runtime outillé de l'agent, sinon texte.
 
@@ -4538,9 +4687,11 @@ class LocalExecutor(TaskExecutor):
         aussi ses fichiers ; depuis #1037 il est **dérivé de la fiche** de l'agent
         (`_runtime_de`), donc tout agent du catalogue en a un — un agent défini hors du
         code n'est plus cantonné au texte. Si le fournisseur ne sait pas exécuter d'agent
-        outillé (`UnsupportedCapability`), le rôle retombe sur son livrable texte via
-        `generate()` — le seul repli qui reste, avec une table de runtimes injectée où
-        l'agent ne figure pas.
+        outillé, le rôle ne retombe sur son livrable texte (`generate()`) que sur
+        **accord** (#1759) : `text_only` dit que cet accord a été donné avant la tâche
+        (`_text_fallback_consent`), et le repli est alors nommé au journal. Sans
+        accord, ce chemin n'est jamais atteint pour un agent qui a un runtime ; le
+        seul autre repli est une table de runtimes injectée où l'agent ne figure pas.
 
         `playbook` est la version courante du playbook stocké (#78) : son contenu
         remplace le prompt système sur les **deux** chemins — surcharge ponctuelle
@@ -4640,7 +4791,9 @@ class LocalExecutor(TaskExecutor):
         # Le fournisseur qui exécute l'agent (#1758) — celui du run quand l'appelant
         # ne l'a pas résolu (un appel direct, hors de `_realise_gardee`).
         fournisseur = fournisseur if fournisseur is not None else self._provider
-        runtime = self._runtime_de(agent, fournisseur)
+        runtime = None if text_only else self._runtime_de(agent, fournisseur)
+        if text_only and journal is not None:
+            self._consigne_text_fallback(task, agent, fournisseur, journal)
         if runtime is not None:
             projet = self._projet(task)
             # Ce que Maestro sait de la machine (#1403), constaté une fois pour le run
@@ -4650,125 +4803,122 @@ class LocalExecutor(TaskExecutor):
             # (#1497) : prêté à cette tâche, que la précédente a fait copier ; None
             # hors d'un run tenu, ou s'il sert encore ailleurs — l'espace aura le sien.
             with self._miroir_du_run(journal, projet) as miroir:
-                try:
-                    outcome = await runtime.execute(
-                        description,
-                        format_sortie=task.output_format,
-                        system_prompt=playbook.contenu if playbook is not None else None,
-                        mcp_serveurs=serveurs_mcp,
-                        environ=(
-                            self._secrets.environ(agent.nom) if self._secrets is not None else None
-                        ),
-                        politique=politique,
-                        on_refus=(
-                            None
-                            if journal is None
-                            else lambda outil, raison, decideur=None: self._consigne_refus(
-                                task, agent, outil, raison, journal, politique, decideur
-                            )
-                        ),
-                        # L'arbitrage ne dépend pas du journal (#583) : c'est la
-                        # **décision** qui garde l'acte, et un run sans journal doit
-                        # la demander comme les autres — seule sa trace manquerait.
-                        # Sans politique en revanche, aucun outil n'est classé `ask` :
-                        # il n'y a rien à arbitrer, et le hook n'existe même pas.
-                        on_arbitrage_acte=(
-                            None
-                            if politique is None
-                            else self._arbitre_acte(task, agent, journal, deliberation.memoire)
-                        ),
-                        on_activite=(
-                            None
-                            if journal is None
-                            else lambda texte: self._consigne_activite(
-                                task, agent, texte, journal
-                            )
-                        ),
-                        on_etapes=(
-                            None
-                            if journal is None or suivi is None
-                            else self._on_etapes(task, agent, suivi, journal)
-                        ),
-                        on_arbitrage=(
-                            None if journal is None else self._arbitre(task, agent, journal)
-                        ),
-                        # Sans journal, pas de canal (#719) : ce verbe ne fait
-                        # **que** consigner — à la différence de l'arbitrage
-                        # au-dessus, dont la décision garde l'acte même sans trace.
-                        # L'exposer sans journal servirait à l'agent un outil qui
-                        # n'aboutit nulle part, ce que `_outils_maestro` évite en ne
-                        # le montant pas du tout.
-                        on_blocage=(
-                            None
-                            if journal is None
-                            else lambda raison: self._consigne_blocage_signale(
-                                task, agent, raison, journal, blocages
-                            )
-                        ),
-                        # Même règle que le blocage (#1024) : ce verbe ne fait
-                        # **que** consigner, donc sans journal il n'aboutirait
-                        # nulle part. Le servir quand même ferait promettre à
-                        # l'agent une trace qui n'existe pas — or c'est la seule
-                        # chose que ce verbe promet.
-                        on_decision=(
-                            None
-                            if journal is None
-                            else lambda decision, raison: self._consigne_decision_autonome(
-                                task, agent, decision, raison, journal
-                            )
-                        ),
-                        # Le crédit descend, la mémoire non (#584) : le fournisseur
-                        # mesure une attente, il n'a pas à connaître les demandes.
-                        credit_arbitrage=deliberation.credit,
-                        # Le journal suffit, la messagerie n'est pas requise (#720) :
-                        # c'est lui qui livre, le transport ne fait que notifier.
-                        # Sans journal en revanche, il n'y aurait nulle part où
-                        # écrire — et un verbe qui ne consigne rien ne tient plus
-                        # aucune des promesses de sa description.
-                        on_courrier=(
-                            None if journal is None else self._courrier(task, agent, journal)
-                        ),
-                        # Deux conditions, et aucune n'est de confort (#1023) : sans
-                        # **canal**, la question n'atteindrait personne et l'agent
-                        # serait suspendu pour rien ; sans **journal**, sa reprise sur
-                        # hypothèse ne s'écrirait nulle part, ce que le troisième
-                        # critère interdit. Dans les deux cas le verbe n'est pas monté
-                        # du tout, plutôt que monté sans aboutir.
-                        on_question=(
-                            None
-                            if journal is None or self._questionneur is None
-                            else self._question(task, agent, journal, deliberation.memoire)
-                        ),
-                        # Sans journal, rien à dire (#1279) — mais l'arrêt a lieu
-                        # quand même : il vit chez le fournisseur et n'a jamais
-                        # dépendu de ce qu'on en raconte.
-                        on_processus=(
-                            None
-                            if journal is None
-                            else lambda releve: self._consigne_processus(
-                                task, agent, releve, journal
-                            )
-                        ),
-                        projet=projet,
-                        tache_id=task.id,
-                        # Une tâche de tête d'un redécoupage (#1396) : sa branche part
-                        # de celle de la tâche qu'elle remplace, pas de la base.
-                        reprend=task.resumes_from,
-                        effort=agent.effort,
-                        # La recette, puis la base (#1548) : une livraison qui tient
-                        # mais que Git refuserait de fusionner revient à l'agent.
-                        on_livraison=self._juge_de_livraison(
-                            task, agent, projet, recette, journal
-                        ),
-                        machine=machine,
-                        miroir=miroir,
-                        # La limite d'usage (#1543) : la tâche l'attend dans son
-                        # espace, le run en pause, puis reprend dans sa session.
-                        on_limite=self._a_la_limite(task, agent, journal, deliberation.credit),
-                    )
-                    return outcome.resume, outcome.fichiers
-                except UnsupportedCapability:
-                    pass  # fournisseur texte-seul : repli sur le livrable texte
+                outcome = await runtime.execute(
+                    description,
+                    format_sortie=task.output_format,
+                    system_prompt=playbook.contenu if playbook is not None else None,
+                    mcp_serveurs=serveurs_mcp,
+                    environ=(
+                        self._secrets.environ(agent.nom) if self._secrets is not None else None
+                    ),
+                    politique=politique,
+                    on_refus=(
+                        None
+                        if journal is None
+                        else lambda outil, raison, decideur=None: self._consigne_refus(
+                            task, agent, outil, raison, journal, politique, decideur
+                        )
+                    ),
+                    # L'arbitrage ne dépend pas du journal (#583) : c'est la
+                    # **décision** qui garde l'acte, et un run sans journal doit
+                    # la demander comme les autres — seule sa trace manquerait.
+                    # Sans politique en revanche, aucun outil n'est classé `ask` :
+                    # il n'y a rien à arbitrer, et le hook n'existe même pas.
+                    on_arbitrage_acte=(
+                        None
+                        if politique is None
+                        else self._arbitre_acte(task, agent, journal, deliberation.memoire)
+                    ),
+                    on_activite=(
+                        None
+                        if journal is None
+                        else lambda texte: self._consigne_activite(
+                            task, agent, texte, journal
+                        )
+                    ),
+                    on_etapes=(
+                        None
+                        if journal is None or suivi is None
+                        else self._on_etapes(task, agent, suivi, journal)
+                    ),
+                    on_arbitrage=(
+                        None if journal is None else self._arbitre(task, agent, journal)
+                    ),
+                    # Sans journal, pas de canal (#719) : ce verbe ne fait
+                    # **que** consigner — à la différence de l'arbitrage
+                    # au-dessus, dont la décision garde l'acte même sans trace.
+                    # L'exposer sans journal servirait à l'agent un outil qui
+                    # n'aboutit nulle part, ce que `_outils_maestro` évite en ne
+                    # le montant pas du tout.
+                    on_blocage=(
+                        None
+                        if journal is None
+                        else lambda raison: self._consigne_blocage_signale(
+                            task, agent, raison, journal, blocages
+                        )
+                    ),
+                    # Même règle que le blocage (#1024) : ce verbe ne fait
+                    # **que** consigner, donc sans journal il n'aboutirait
+                    # nulle part. Le servir quand même ferait promettre à
+                    # l'agent une trace qui n'existe pas — or c'est la seule
+                    # chose que ce verbe promet.
+                    on_decision=(
+                        None
+                        if journal is None
+                        else lambda decision, raison: self._consigne_decision_autonome(
+                            task, agent, decision, raison, journal
+                        )
+                    ),
+                    # Le crédit descend, la mémoire non (#584) : le fournisseur
+                    # mesure une attente, il n'a pas à connaître les demandes.
+                    credit_arbitrage=deliberation.credit,
+                    # Le journal suffit, la messagerie n'est pas requise (#720) :
+                    # c'est lui qui livre, le transport ne fait que notifier.
+                    # Sans journal en revanche, il n'y aurait nulle part où
+                    # écrire — et un verbe qui ne consigne rien ne tient plus
+                    # aucune des promesses de sa description.
+                    on_courrier=(
+                        None if journal is None else self._courrier(task, agent, journal)
+                    ),
+                    # Deux conditions, et aucune n'est de confort (#1023) : sans
+                    # **canal**, la question n'atteindrait personne et l'agent
+                    # serait suspendu pour rien ; sans **journal**, sa reprise sur
+                    # hypothèse ne s'écrirait nulle part, ce que le troisième
+                    # critère interdit. Dans les deux cas le verbe n'est pas monté
+                    # du tout, plutôt que monté sans aboutir.
+                    on_question=(
+                        None
+                        if journal is None or self._questionneur is None
+                        else self._question(task, agent, journal, deliberation.memoire)
+                    ),
+                    # Sans journal, rien à dire (#1279) — mais l'arrêt a lieu
+                    # quand même : il vit chez le fournisseur et n'a jamais
+                    # dépendu de ce qu'on en raconte.
+                    on_processus=(
+                        None
+                        if journal is None
+                        else lambda releve: self._consigne_processus(
+                            task, agent, releve, journal
+                        )
+                    ),
+                    projet=projet,
+                    tache_id=task.id,
+                    # Une tâche de tête d'un redécoupage (#1396) : sa branche part
+                    # de celle de la tâche qu'elle remplace, pas de la base.
+                    reprend=task.resumes_from,
+                    effort=agent.effort,
+                    # La recette, puis la base (#1548) : une livraison qui tient
+                    # mais que Git refuserait de fusionner revient à l'agent.
+                    on_livraison=self._juge_de_livraison(
+                        task, agent, projet, recette, journal
+                    ),
+                    machine=machine,
+                    miroir=miroir,
+                    # La limite d'usage (#1543) : la tâche l'attend dans son
+                    # espace, le run en pause, puis reprend dans sa session.
+                    on_limite=self._a_la_limite(task, agent, journal, deliberation.credit),
+                )
+                return outcome.resume, outcome.fichiers
         # Le chemin texte ne sert aucun verbe à l'agent (#1291) : personne ne
         # pourra cocher la checklist, et la clôture le dira au lieu de rapporter
         # un écart que l'agent n'avait aucun moyen de combler.

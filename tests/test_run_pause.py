@@ -35,6 +35,7 @@ import asyncio
 import json
 
 import pytest
+from agreed_text_fallback import text_by_design
 from fastapi.testclient import TestClient
 
 from maestro.controltower import (
@@ -217,7 +218,7 @@ class ExecutantObservable(ModelProvider):
 
 def _moteur(executant: ModelProvider, plan: str) -> OrchestrationEngine:
     orchestrateur = Orchestrator(PlanificateurConstant(plan), model="claude-opus-4-8")
-    return OrchestrationEngine(executant, orchestrateur)
+    return OrchestrationEngine(executant, orchestrateur, runtimes=text_by_design(executant))
 
 
 def test_porte_fermee_aucune_tache_nouvelle_n_atteint_l_executeur():

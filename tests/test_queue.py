@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 import pytest
+from agreed_text_fallback import AGREED
 from celery.contrib.testing.worker import start_worker, test_worker_started
 
 from maestro.engine import MODE_BRIEF_AUTO, OrchestrationEngine, PolitiqueRelance, TaskResult
@@ -75,7 +76,10 @@ def _worker_reset():
     verifier, and it is covered by `test_verification_taches.py`, worker wiring
     included (`test_le_worker_verifie_ses_livraisons_par_defaut`).
     """
-    configure_worker(retry=PolitiqueRelance(max_tentatives=1), verification=False)
+    # The person agreed (#1759): a text-only double falls back on text, named.
+    configure_worker(
+        retry=PolitiqueRelance(max_tentatives=1), verification=False, guardrails=AGREED
+    )
     yield
     reset_worker()
 

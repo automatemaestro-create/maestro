@@ -22,6 +22,8 @@ failed publication is dropped without failing the task.
 import asyncio
 import json
 
+from agreed_text_fallback import text_by_design
+
 from maestro.controltower import EVENEMENT_MESSAGE_INTER_AGENTS, activer_publication
 from maestro.engine import STATUT_BLOQUEE, STATUT_ECHEC, STATUT_TERMINEE, OrchestrationEngine
 from maestro.engine.executor import TaskResult
@@ -111,7 +113,9 @@ def _engine(mailbox, *, exec_provider=None):
     planner = ConstantProvider(_plan_json())
     orchestrator = Orchestrator(planner, model="claude-opus-4-8")
     executor = exec_provider if exec_provider is not None else RecordingProvider()
-    return OrchestrationEngine(executor, orchestrator, mailbox=mailbox)
+    return OrchestrationEngine(
+        executor, orchestrator, mailbox=mailbox, runtimes=text_by_design(executor)
+    )
 
 
 def _message(type_=MESSAGE_HANDOFF, *, from_agent="bdd", to_agent=BROADCAST, task_id="t1"):

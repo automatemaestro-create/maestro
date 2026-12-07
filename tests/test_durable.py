@@ -47,6 +47,7 @@ import asyncio
 import json
 
 import pytest
+from agreed_text_fallback import AGREED
 from temporalio.testing import WorkflowEnvironment
 
 from maestro.durable import (
@@ -244,7 +245,8 @@ def _worker_reset():
     the test: its doubles do not play the verifier, and it is covered by
     `test_verification_taches.py`.
     """
-    configure_worker(verification=False)
+    # The person agreed (#1759): a text-only double falls back on text, named.
+    configure_worker(verification=False, guardrails=AGREED)
     yield
     reset_worker()
 
@@ -292,7 +294,7 @@ def _engine() -> DurableEngine:
     The tests count executions and simulate failures: the retry would hide the one
     and replay the other. The retry itself is covered by `test_retry.py`.
     """
-    return DurableEngine(retry=None)
+    return DurableEngine(retry=None, guardrails=AGREED)
 
 
 async def _workflow_input(goal: str, run_id: str) -> dict:
@@ -340,7 +342,7 @@ def test_create_durable_engine_reads_the_address_from_the_settings(env):
     """The `create_durable_engine` factory (counterpart of `OrchestrationEngine.default`) runs."""
     provider = FakeDurableProvider(_chain_plan())
     configure_worker(provider_factory=lambda: provider)
-    engine = create_durable_engine(retry=None)
+    engine = create_durable_engine(retry=None, guardrails=AGREED)
 
     report = env.run(engine.run(_GOAL, journal=RunJournal(run_id="run-fab")))
 
