@@ -50,8 +50,8 @@ qui a été dit à Maestro), `deroule.md` (chaque geste et ce que la stack a ren
 `faits.json` et `faits.md` (`relever` : cartes, statuts, journal, validations, questions,
 fil, coût du grand livre, fichiers et commits du projet, durée, `run_id`) et `verdict.md`
 (`conclure`). L'identifiant de l'exercice est celui de son atelier — ses projets vivent
-sous l'atelier des passages (`maestro.scenarios.projets`), qui garde les derniers
-(`retenir_le_poste`, à l'ouverture), et son état sauvé y va aussi : `start.sh --etat-banc`
+sous l'atelier des passages (`maestro.scenarios.projects`), qui garde les derniers
+(`retain_on_workstation`, à l'ouverture), et son état sauvé y va aussi : `start.sh --etat-banc`
 le rouvre (`sauver`, sur une API servie par le jeu du banc de la copie).
 
 ## Le temps
@@ -88,12 +88,12 @@ from maestro.controltower.state import (
     STATUTS_EXECUTION_TERMINAUX,
 )
 from maestro.scenarios.api import (
-    ClientAPI,
-    ErreurAPI,
-    TransportHTTP,
-    attendre_le_run,
-    base_locale,
-    repondre_aux_agents,
+    APIClient,
+    APIError,
+    HTTPTransport,
+    answer_agents,
+    local_base,
+    wait_for_run,
 )
 from maestro.scenarios.gestes import (
     REPONSE_SANS_PRECISION,
@@ -113,9 +113,9 @@ from maestro.scenarios.gestes import (
     run_de,
     valider_l_equipe,
 )
-from maestro.scenarios.juge import Juge, JugeModele
-from maestro.scenarios.modele import Issue, Journal, Rapport, Resultat, horodatage
-from maestro.scenarios.projets import VARIABLE_ATELIER, Atelier, retenir_le_poste
+from maestro.scenarios.judge import Judge, ModelJudge
+from maestro.scenarios.projects import WORKSHOP_VARIABLE, Workshop, retain_on_workstation
+from maestro.scenarios.report import Journal, Outcome, Report, ScenarioResult, timestamp
 
 #: Où vivent les exercices — sous `.maestro/`, en chemin relatif (#234).
 RACINE_EXERCICES = Path(".maestro") / "exercices"
@@ -255,11 +255,11 @@ class Exercice:
 class _Monde:
     """Ce dont les verbes ont besoin du monde — injectable pour les tests."""
 
-    client: ClientAPI
+    client: APIClient
     racine: Path
     sortie: TextIO
     erreur: TextIO
-    juge: Juge | None = None
+    juge: Judge | None = None
     atelier: Path | None = None
     horloge: Callable[[], float] = time.monotonic
     dormir: Callable[[float], None] = time.sleep
@@ -269,10 +269,10 @@ class _Monde:
     def dire(self, ligne: str) -> None:
         print(ligne, file=self.sortie)
 
-    def reserver(self) -> Atelier:
+    def reserver(self) -> Workshop:
         """L'atelier de l'exercice, à lui seul — son nom est l'identifiant de l'exercice."""
-        environnement = None if self.atelier is None else {VARIABLE_ATELIER: str(self.atelier)}
-        return Atelier.reserver(horodatage(), environnement=environnement)
+        environnement = None if self.atelier is None else {WORKSHOP_VARIABLE: str(self.atelier)}
+        return Workshop.reserve(timestamp(), environment=environnement)
 
 
 # ── Les verbes ────────────────────────────────────────────────────────────────
@@ -289,29 +289,29 @@ def _ouvrir(monde: _Monde, args: argparse.Namespace) -> int:
     if monde.atelier is None:
         # Après la réservation : l'exercice qui commence compte parmi les derniers, et
         # s'est déjà nommé dans son atelier. Un atelier injecté ne fait pas le ménage.
-        retenir_le_poste(monde.dire)
-    dossier = monde.racine / atelier.passage
+        retain_on_workstation(monde.dire)
+    dossier = monde.racine / atelier.trial
     dossier.mkdir(parents=True)
     (dossier / FICHIER_ORACLE).write_text(oracle + "\n", encoding="utf-8")
     if personne:
         (dossier / FICHIER_PERSONNE).write_text(personne + "\n", encoding="utf-8")
     (dossier / FICHIER_PROMPT).write_text(
-        f"# Ce qui a été dit à Maestro — exercice {atelier.passage}\n", encoding="utf-8"
+        f"# Ce qui a été dit à Maestro — exercice {atelier.trial}\n", encoding="utf-8"
     )
     (dossier / FICHIER_DEROULE).write_text(
-        f"# Déroulé — exercice {atelier.passage}\n", encoding="utf-8"
+        f"# Déroulé — exercice {atelier.trial}\n", encoding="utf-8"
     )
     debut = monde.horloge()
     exercice = Exercice(
-        identifiant=atelier.passage,
+        identifiant=atelier.trial,
         dossier=dossier,
         ouvert_le=datetime.now(UTC).isoformat(timespec="seconds"),
-        api=base_locale(),
-        espace=monde.client.espace(),
-        atelier=str(atelier.racine),
+        api=local_base(),
+        espace=monde.client.namespace(),
+        atelier=str(atelier.root),
         oracle_sha256=_empreinte(dossier / FICHIER_ORACLE),
         titre=args.titre or "",
-        conversation=monde.client.ouvrir_conversation(),
+        conversation=monde.client.open_conversation(),
     )
     exercice.gestes.append(_geste("ouvrir", debut, monde.horloge(), CODE_FAIT))
     exercice.ecrire()
@@ -323,7 +323,7 @@ def _ouvrir(monde: _Monde, args: argparse.Namespace) -> int:
         f"(espace « {exercice.espace or '?'} »)."
     )
     monde.dire(f"  Relevé : {dossier}")
-    monde.dire(f"  Projets : {atelier.racine}")
+    monde.dire(f"  Projets : {atelier.root}")
     monde.dire(
         "  Suite : `semer <dossier>` ou `naitre <fichier>`, puis `dire`, `suivre`, "
         "`relever`, `conclure`."
@@ -343,7 +343,7 @@ def _semer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace)
     ctx.note("projet semé", f"copie de {source} dans {racine}")
     projet_id = declarer(ctx, nom, racine, origine="existant")
     if args.versionner:
-        fiche = monde.client.versionner_projet(projet_id)
+        fiche = monde.client.version_project(projet_id)
         if not fiche.get("vcs"):
             ctx.note("versionnement refusé", str(fiche.get("versionnement_refuse") or "—"))
             monde.dire("Le projet semé n'a pas pu être versionné par le geste de l'écran Projets.")
@@ -379,7 +379,7 @@ def _naitre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace
         versionner=args.versionner,
         repondre=_repondeur(ex),
     )
-    if isinstance(naissance, Issue):
+    if isinstance(naissance, Outcome):
         return _pas_abouti(monde, naissance)
     projet_id, ecrites = naissance
     monde.dire(
@@ -396,7 +396,7 @@ def _dire(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) 
     reponse = demander(ctx, ex.conversation, ex.projet_id, texte)
     if reponse.get("recrutement"):
         recrutement = valider_l_equipe(ctx, ex.conversation, ex.projet_id)
-        if isinstance(recrutement, Issue):
+        if isinstance(recrutement, Outcome):
             return _pas_abouti(monde, recrutement)
         reponse = recrutement[2]
     if _demande_d_outillage(reponse):
@@ -417,7 +417,7 @@ def _dire(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) 
 def _repondre(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespace) -> int:
     """Répond, par la feuille, à ce qui attend une réponse : l'outillage du fil, puis les agents."""
     repondu = False
-    fil = monde.client.fil(ex.conversation) if ex.conversation else []
+    fil = monde.client.chat(ex.conversation) if ex.conversation else []
     if fil and _demande_d_outillage(fil[-1]):
         ecrites, inacheve = outiller_dans_le_fil(
             ctx, ex.conversation, fil[-1], repondre=_repondeur(ex)
@@ -440,7 +440,7 @@ def _repondre(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namesp
             )
             continue
         if en_attente:
-            repondre_aux_agents(monde.client, run_id, ex.projet_id, lambda _q: feuille, ctx.note)
+            answer_agents(monde.client, run_id, ex.projet_id, lambda _q: feuille, ctx.note)
             repondu = True
             monde.dire(
                 f"{len(en_attente)} question(s) d'agent sur {run_id}, répondue(s) par la feuille."
@@ -461,16 +461,16 @@ def _arbitrer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespa
             avant = len(ctx.arbitrages)
             # Un seul relevé (délai nul) : la mécanique du suivi tranche ce qui attend,
             # demande par demande et acte par acte, puis rend la main.
-            attendre_le_run(
+            wait_for_run(
                 monde.client,
                 run_id,
-                projet_id=ex.projet_id,
-                delai_s=0.0,
+                project_id=ex.projet_id,
+                timeout_s=0.0,
                 note=ctx.note,
-                horloge=monde.horloge,
-                dormir=monde.dormir,
-                arbitrages=ctx.arbitrages,
-                approuve=approuve,
+                clock=monde.horloge,
+                sleep=monde.dormir,
+                approvals=ctx.arbitrages,
+                approve=approuve,
             )
             tranches += len(ctx.arbitrages) - avant
     monde.dire(f"Consigne « {ex.consigne} » posée ; {tranches} demande(s) en attente tranchée(s).")
@@ -504,18 +504,18 @@ def _suivre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace
         "suivi",
         f"{run_id} jusqu'à « {moment} », {args.delai:g} s au plus, consigne « {ex.consigne} »",
     )
-    detail = attendre_le_run(
+    detail = wait_for_run(
         monde.client,
         run_id,
-        projet_id=ex.projet_id,
-        delai_s=args.delai,
+        project_id=ex.projet_id,
+        timeout_s=args.delai,
         note=ctx.note,
-        horloge=monde.horloge,
-        dormir=monde.dormir,
-        arbitrages=ctx.arbitrages,
-        approuve=CONSIGNES[ex.consigne],
-        arret=None if moment == MOMENT_ISSUE else arret,
-        repondre=repondre,
+        clock=monde.horloge,
+        sleep=monde.dormir,
+        approvals=ctx.arbitrages,
+        approve=CONSIGNES[ex.consigne],
+        stop=None if moment == MOMENT_ISSUE else arret,
+        answer=repondre,
     )
     statut = str(detail.get("statut") or "")
     if statut in STATUTS_EXECUTION_TERMINAUX:
@@ -556,11 +556,11 @@ def _relever(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespa
 
 def _sauver(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespace) -> int:
     """Sauve l'état de la stack que `start.sh --etat-banc` rouvre — celui du banc de la copie."""
-    # Paresseux, comme dans le banc : `python -m maestro.scenarios.etat` charge ce paquet.
-    from maestro.scenarios import etat
+    # Paresseux, comme dans le banc : `python -m maestro.scenarios.bench_state` charge ce paquet.
+    from maestro.scenarios import bench_state
 
     banc = monde.donnees_banc or donnees_du_banc()
-    espace = monde.client.espace()
+    espace = monde.client.namespace()
     if espace != banc.espace.nom:
         raise _Refus(
             CODE_REFUS,
@@ -569,30 +569,30 @@ def _sauver(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespac
             f"Jouer l'exercice sur le banc : {GESTE_STACK}",
         )
     conclusion = ex.conclusion
-    resultat = Resultat(
-        identifiant="exercice",
-        titre=ex.titre or f"exercice {ex.identifiant}",
+    resultat = ScenarioResult(
+        identifier="exercice",
+        title=ex.titre or f"exercice {ex.identifiant}",
         verdict=str(conclusion.get("verdict") or "non conclu"),
-        motif=str(conclusion.get("motif") or ""),
-        duree_s=ex.duree_s,
+        reason=str(conclusion.get("motif") or ""),
+        duration_s=ex.duree_s,
         run_id=ex.runs[-1] if ex.runs else "",
-        projet_id=ex.projet_id,
-        racine=ex.racine,
-        cout_usd=_cout_releve(ex),
+        project_id=ex.projet_id,
+        root=ex.racine,
+        cost_usd=_cout_releve(ex),
     )
     try:
-        instantane = etat.sauver(
-            Rapport(horodatage=ex.identifiant, resultats=(resultat,)),
+        instantane = bench_state.save(
+            Report(timestamp=ex.identifiant, results=(resultat,)),
             Path(ex.atelier),
             banc,
-            monde.client_redis or etat.client_redis(),
+            monde.client_redis or bench_state.redis_client(),
         )
     except Exception as exc:  # Redis ou disque : l'exercice, lui, est intact
         raise _Refus(CODE_REFUS, f"état NON sauvé : {exc}") from exc
-    ctx.note("état sauvé", str(instantane.dossier))
+    ctx.note("état sauvé", str(instantane.folder))
     monde.dire(
-        f"État sauvé : {instantane.dossier} ({instantane.evenements} événement(s), "
-        f"{instantane.projets} projet(s)) — rouvrable sans rien rejouer : {GESTE_ROUVRIR}"
+        f"État sauvé : {instantane.folder} ({instantane.events} événement(s), "
+        f"{instantane.projects} projet(s)) — rouvrable sans rien rejouer : {GESTE_ROUVRIR}"
     )
     return CODE_FAIT
 
@@ -655,7 +655,7 @@ VERBES: dict[str, Callable[[_Monde, Exercice, Contexte, argparse.Namespace], int
 # ── Les faits ─────────────────────────────────────────────────────────────────
 
 
-def _faits(client: ClientAPI, ex: Exercice) -> dict[str, Any]:
+def _faits(client: APIClient, ex: Exercice) -> dict[str, Any]:
     """Ce que la stack et le projet disent de l'exercice, lu et jamais reconstruit."""
     projet: dict[str, Any] = {}
     runs: list[dict[str, Any]] = []
@@ -663,23 +663,23 @@ def _faits(client: ClientAPI, ex: Exercice) -> dict[str, Any]:
     questions: list[dict[str, Any]] = []
     dernier: Mapping[str, Any] = {}
     if ex.projet_id:
-        projet = next((p for p in client.projets() if str(p.get("id")) == ex.projet_id), {})
+        projet = next((p for p in client.projects() if str(p.get("id")) == ex.projet_id), {})
         for run_id in ex.runs:
-            detail = dict(client.execution(run_id, projet_id=ex.projet_id))
+            detail = dict(client.run(run_id, project_id=ex.projet_id))
             evenements = list(detail.get("evenements") or [])
             detail["evenements"] = evenements[-EVENEMENTS_RELEVES_MAX:]
             detail["evenements_total"] = len(evenements)
-            detail["cartes"] = client.taches(run_id, projet_id=ex.projet_id)
+            detail["cartes"] = client.tasks(run_id, project_id=ex.projet_id)
             runs.append(detail)
             dernier = detail
         validations = [
             v
-            for v in client.validations(projet_id=ex.projet_id)
+            for v in client.approvals(project_id=ex.projet_id)
             if str(v.get("run_id") or "") in ex.runs
         ]
         questions = [
             q
-            for q in client.questions(projet_id=ex.projet_id)
+            for q in client.questions(project_id=ex.projet_id)
             if str(q.get("run_id") or "") in ex.runs
         ]
     total, source, postes = cout_du_grand_livre(client, ex.projet_id, dernier)
@@ -692,7 +692,7 @@ def _faits(client: ClientAPI, ex: Exercice) -> dict[str, Any]:
         "runs": runs,
         "validations": validations,
         "questions": questions,
-        "fil": client.fil(ex.conversation) if ex.conversation else [],
+        "fil": client.chat(ex.conversation) if ex.conversation else [],
         "cout": {"usd": total, "source": source, "postes": postes},
         "fichiers": list(_fichiers(racine)) if racine is not None else [],
         "commits": _commits(racine) if racine is not None else [],
@@ -836,8 +836,8 @@ def _jouer(monde: _Monde, verbe: str, args: argparse.Namespace) -> int:
     journal = Journal(echo=lambda etape: monde.dire(_en_direct(etape)))
     ctx = Contexte(
         client=monde.client,
-        atelier=Atelier(Path(ex.atelier)),
-        juge=monde.juge or JugeModele(),
+        atelier=Workshop(Path(ex.atelier)),
+        juge=monde.juge or ModelJudge(),
         journal=journal,
         horloge=monde.horloge,
         dormir=monde.dormir,
@@ -847,7 +847,7 @@ def _jouer(monde: _Monde, verbe: str, args: argparse.Namespace) -> int:
     debut = monde.horloge()
     try:
         code = VERBES[verbe](monde, ex, ctx, args)
-    except ErreurAPI as refus:
+    except APIError as refus:
         ctx.note("refusé par l'API", str(refus))
         monde.dire(f"La stack a refusé le geste : {refus}")
         code = CODE_GESTE
@@ -891,10 +891,10 @@ def _oracle_intact(ex: Exercice) -> None:
 
 
 def _exiger_l_api(monde: _Monde) -> None:
-    if not monde.client.sante():
+    if not monde.client.health():
         raise _Refus(
             CODE_API_MUETTE,
-            f"l'API de la Control Tower ne répond pas sur {base_locale()} — l'exercice passe "
+            f"l'API de la Control Tower ne répond pas sur {local_base()} — l'exercice passe "
             f"par la porte d'entrée réelle. Démarrer la stack sur le banc : {GESTE_STACK}",
         )
 
@@ -928,12 +928,12 @@ def _demande_d_outillage(message: Mapping[str, Any]) -> bool:
     )
 
 
-def _questions_en_attente(client: ClientAPI, projet_id: str, run_id: str) -> list[dict[str, Any]]:
+def _questions_en_attente(client: APIClient, projet_id: str, run_id: str) -> list[dict[str, Any]]:
     if not projet_id:
         return []
     return [
         q
-        for q in client.questions(projet_id=projet_id)
+        for q in client.questions(project_id=projet_id)
         if str(q.get("run_id") or "") == run_id
         and str(q.get("statut") or "") == QUESTION_EN_ATTENTE
     ]
@@ -944,9 +944,9 @@ def _question_en_mots(question: Mapping[str, Any]) -> str:
     return f"{question.get('agent') or '—'} ({question.get('tache_id') or '—'}) : {texte}"
 
 
-def _pas_abouti(monde: _Monde, issue: Issue) -> int:
-    nature = "empêché" if issue.empechement else "pas abouti"
-    monde.dire(f"Geste {nature} : {issue.motif}")
+def _pas_abouti(monde: _Monde, issue: Outcome) -> int:
+    nature = "empêché" if issue.impeded else "pas abouti"
+    monde.dire(f"Geste {nature} : {issue.reason}")
     return CODE_GESTE
 
 
@@ -1001,12 +1001,12 @@ def _consigner_le_prompt(ex: Exercice, verbe: str, texte: str) -> None:
 def _consigner_le_deroule(ex: Exercice, verbe: str, journal: Journal, code: int) -> None:
     with (ex.dossier / FICHIER_DEROULE).open("a", encoding="utf-8") as fichier:
         fichier.write(f"\n## {verbe} — {datetime.now():%H:%M:%S} — code {code}\n\n")
-        for etape in journal.etapes:
-            fichier.write(f"- **{etape.libelle}**{' — ' + etape.detail if etape.detail else ''}\n")
+        for etape in journal.steps:
+            fichier.write(f"- **{etape.label}**{' — ' + etape.detail if etape.detail else ''}\n")
 
 
 def _en_direct(etape: Any) -> str:
-    return f"  · {etape.libelle}{' — ' + etape.detail if etape.detail else ''}"
+    return f"  · {etape.label}{' — ' + etape.detail if etape.detail else ''}"
 
 
 def _dollars(usd: float | None) -> str:
@@ -1077,8 +1077,8 @@ def _moment(brut: str) -> str:
 def main(
     argv: Sequence[str] | None = None,
     *,
-    client: ClientAPI | None = None,
-    juge: Juge | None = None,
+    client: APIClient | None = None,
+    juge: Judge | None = None,
     racine: Path | None = None,
     atelier: Path | None = None,
     horloge: Callable[[], float] = time.monotonic,
@@ -1092,7 +1092,7 @@ def main(
 
     Tout ce qui touche au monde est injectable **pour les tests** — une fausse API, un
     atelier et un dossier d'exercices jetables, aucune attente réelle. Un atelier injecté
-    ne fait pas la rétention du poste (`projets.retenir_le_poste`).
+    ne fait pas la rétention du poste (`projects.retain_on_workstation`).
     """
     sortie = sortie or sys.stdout
     erreur = erreur or sys.stderr
@@ -1104,7 +1104,7 @@ def main(
     except SystemExit as sortie_aide:  # `--help` : l'aide est déjà écrite
         return int(sortie_aide.code or 0)
     monde = _Monde(
-        client=client or ClientAPI(TransportHTTP(base_locale())),
+        client=client or APIClient(HTTPTransport(local_base())),
         racine=racine or RACINE_EXERCICES,
         sortie=sortie,
         erreur=erreur,

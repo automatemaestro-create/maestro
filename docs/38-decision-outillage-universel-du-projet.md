@@ -820,7 +820,7 @@ constatés**, jamais sur ce qu'on imagine qu'un agent pourrait taper :
 | `ls -la src; git -C . status \| head -20` | La **valeur** d'une option globale de `git` occupe la place où l'on cherche la sous-commande. Les globales connues se franchissent ; `-c <clé>=<valeur>` **non**, parce qu'il règle `core.pager`, c'est-à-dire qu'il choisit une commande que `git` lancera |
 
 **Une correction de plus, sur le banc lui-même, et elle n'est pas celle qui fait passer les
-lectures.** `attendre_le_run` n'approuvait qu'**une demande par tâche**. Une fois les lectures
+lectures.** `wait_for_run` n'approuvait qu'**une demande par tâche**. Une fois les lectures
 libérées, le run `5508ebb01cb8` a montré ce que cela coûtait : `python --version` — une exécution,
 donc arbitrée à juste titre — consommait l'unique approbation, et le `mkdir -p src/depensio` qui
 suivait expirait. C'était un rouge qui ne disait rien du produit, seulement de l'utilisateur qu'on

@@ -1,42 +1,43 @@
-"""Maestro joué sur la **vraie stack**, par sa porte d'entrée réelle (docs/52).
+"""Maestro played on the **real stack**, through its real front door (docs/52).
 
-Rien ici n'est en CI : un passage coûte du vrai modèle. Deux usages, et aucun parcours
-figé (#1568) :
+Nothing here runs in CI: a trial costs real model calls. Two uses, and no fixed
+journey (#1568):
 
-- `exercice` — l'exercice qu'une session **construit** pour ce qu'elle vient
-  d'implémenter : une commande par geste, l'oracle écrit avant de jouer, un relevé sous
-  `.maestro/exercices/<id>/` (`python -m maestro.scenarios.exercice`, #1569) ;
-- `comparatif` — le banc comparatif : un même objectif (`objectifs/*.toml`) joué sur
-  Maestro et sur un agent seul, en plusieurs passages, côte à côte
+- `exercice` — the exercise a session **builds** for what it has just implemented:
+  one command per action, the oracle written before playing, a record under
+  `.maestro/exercices/<id>/` (`python -m maestro.scenarios.exercice`, #1569);
+- `comparatif` — the comparative bench: one objective (`objectifs/*.toml`) played on
+  Maestro and on a lone agent, over several trials, side by side
   (`python -m maestro.scenarios.comparatif`, #1512).
 
-Ce qu'ils partagent, chacun sur une question :
+What they share, each on one question:
 
-- `api` — la porte d'entrée : l'API de la Control Tower, en HTTP ;
-- `gestes` — les gestes d'une personne sur la vraie stack (#1569) ;
-- `projets` — les ateliers jetables des passages, leur rétention, et ce qu'on lit dans
-  le dépôt d'un projet après un run ;
-- `redemarrage` — couper puis rallumer l'API qui sert le banc (#1408) ;
-- `juge` — ce qui se juge sur une phrase, rendu par un modèle et jamais par un
-  lexique (#746) ;
-- `grille` et `couverture` — un livrable rejoué sur un clone propre, ligne par ligne,
-  et les critères de l'objectif qu'il couvre (#1512) ;
-- `etat` — l'état qu'un exercice a sauvé, que `start.sh --etat-banc` rouvre (#1164) ;
-- `modele` — les objets inertes du verdict.
+- `api` — the front door: the Control Tower API, over HTTP;
+- `gestes` — a person's actions on the real stack (#1569);
+- `projects` — the trials' disposable workshops, their retention, and what is read in
+  a project's repository after a run;
+- `restart` — cutting then bringing back up the API that serves the bench (#1408);
+- `judge` — what is judged on a sentence, answered by a model and never by a
+  lexicon (#746);
+- `grille` and `criteria_coverage` — a deliverable replayed on a clean clone, line by
+  line, and the objective's criteria it covers (#1512);
+- `bench_state` — the state an exercise saved, which `start.sh --etat-banc` reopens
+  (#1164);
+- `report` — the verdict's inert objects.
 """
 
 from maestro.scenarios.gestes import Contexte
-from maestro.scenarios.modele import (
-    VERDICT_ROUGE,
-    VERDICT_VERT,
-    Rapport,
-    Resultat,
+from maestro.scenarios.report import (
+    VERDICT_GREEN,
+    VERDICT_RED,
+    Report,
+    ScenarioResult,
 )
 
 __all__ = [
-    "VERDICT_ROUGE",
-    "VERDICT_VERT",
+    "VERDICT_GREEN",
+    "VERDICT_RED",
     "Contexte",
-    "Rapport",
-    "Resultat",
+    "Report",
+    "ScenarioResult",
 ]

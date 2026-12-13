@@ -195,7 +195,7 @@ else
 fi
 
 # --- 2. L'état du banc, puis 3. la stack de captures ----------------------------------------------
-# Rien ici ne connaît un nom de clé, d'espace ou de dépôt : `maestro.scenarios.etat` vérifie,
+# Rien ici ne connaît un nom de clé, d'espace ou de dépôt : `maestro.scenarios.bench_state` vérifie,
 # décrit et rouvre, `maestro-api --etat-banc` sert — Python résout, comme pour `start.sh
 # --etat-banc` (#1164), dont c'est la même séquence sur d'autres ports et un build de production.
 #
@@ -226,16 +226,16 @@ if [ "$DEMARRER" = 1 ]; then
   # Le préflight de `start.sh --etat-banc` : Redis joignable, rien de vivant sur le banc, un état
   # à rouvrir — dont il DIT L'ÂGE. Son refus nomme le geste qui le lève (lancer Redis, arrêter la
   # stack, sauver un exercice) : on le relaie tel quel, sans visuels plutôt que sur du factice.
-  if ! (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.etat --verifier); then
+  if ! (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.bench_state --verifier); then
     echo "[captures] ⚠ l'état du banc ne peut pas être servi (voir ci-dessus) — pas de visuels" >&2
     exit 1
   fi
   ETAT_JSON="$SORTIE/etat.json"
-  if ! (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.etat --decrire) >"$ETAT_JSON"; then
+  if ! (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.bench_state --decrire) >"$ETAT_JSON"; then
     echo "[captures] ⚠ l'état du banc n'a pas pu être décrit — pas de visuels" >&2
     exit 1
   fi
-  if ! (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.etat --rouvrir); then
+  if ! (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.bench_state --rouvrir); then
     echo "[captures] ⚠ l'état du banc n'a pas pu être rouvert — pas de visuels" >&2
     exit 1
   fi

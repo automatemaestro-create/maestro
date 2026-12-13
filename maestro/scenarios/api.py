@@ -1,40 +1,40 @@
-"""La porte d'entrée réelle des passages : l'API de la Control Tower, en HTTP (#1148).
+"""The real entry point of trials: the Control Tower API, over HTTP (#1148).
 
-Un passage — un exercice (`maestro.scenarios.exercice`) ou le banc comparatif
-(`maestro.scenarios.comparatif`) — **n'importe pas** l'application. Il parle à
-l'API qui tourne, par les appels exacts que l'écran envoie —
-`POST /api/chat/orchestrateur/messages`, l'accord, le suivi du run. Ce qu'un
-utilisateur fait passe par le réseau, par le fil, par le vrai fournisseur ; une
-`TestClient` monterait une pile *ressemblante*, et c'est précisément ce qui n'a
-rien vu du défaut de #1146 pendant dix jours.
+A trial — an exercise (`maestro.scenarios.exercice`) or the comparative bench
+(`maestro.scenarios.comparatif`) — **does not import** the application. It talks
+to the running API, through the exact calls the screen sends —
+`POST /api/chat/orchestrateur/messages`, the approval, the run polling. What a
+user does goes through the network, the chat and the real provider; a
+`TestClient` would mount a stack that only *looks like* it, and such a stack
+misses defects like #1146.
 
-Deux couches, et la frontière entre elles est ce qui rend un passage testable sans
-réseau :
+Two layers, and the boundary between them is what makes a trial testable
+without a network:
 
-- `Transport` — « envoie cette requête, rends ce statut et ce corps », et rien de
-  plus. `TransportHTTP` en est l'implémentation réelle (`httpx2`, déjà au socle) ;
-  les tests en substituent une fausse API qui répond ce qu'on lui dit ;
-- `ClientAPI` — les **verbes du banc** au-dessus d'un transport : déclarer un
-  projet, ouvrir une conversation, envoyer un message, valider l'équipe, donner
-  l'accord, lire un run. C'est ici que vivent les chemins et les formes de corps,
-  une seule fois, et c'est tout ce que les passages connaissent de l'API.
+- `Transport` — "send this request, return this status and this body", and
+  nothing more. `HTTPTransport` is the real implementation (`httpx2`, already
+  in the base dependencies); tests substitute a fake API that answers what it
+  is told;
+- `APIClient` — the **bench verbs** on top of a transport: declare a project,
+  open a conversation, send a message, validate the team, give the approval,
+  read a run. Paths and body shapes live here, once, and this is all the
+  trials know of the API.
 
-## Deux façons de recevoir une réponse du fil (#1265)
+## Two ways to receive a chat reply (#1265)
 
-`envoyer` lit la paire que rend `POST …/messages` : **ce qui** a été répondu,
-jamais **comment** c'est arrivé. C'est suffisant pour tout oracle qui porte sur
-une réponse ; ce ne l'est pas pour le direct (#1222), qui est une propriété de
-l'arrivée elle-même. `envoyer_en_direct` emprunte donc la route de l'écran
-(`POST …/flux`, `apps/web/lib/useChat.ts`) et rend un `Echange` : chaque trame
-SSE, datée **à sa réception** par le transport. Le produit sert les deux routes
-par le même échange (`ServiceChat.envoyer`/`diffuser`) : ce qui change entre elles
-est le rendu, jamais la réponse.
+`send` reads the pair that `POST …/messages` returns: **what** was answered,
+never **how** it arrived. That is enough for any oracle about a reply; it is
+not enough for live streaming (#1222), which is a property of the arrival
+itself. `send_streaming` therefore takes the screen's route
+(`POST …/flux`, `apps/web/lib/useChat.ts`) and returns an `Exchange`: every
+SSE frame, timestamped **on receipt** by the transport. The product serves
+both routes from the same exchange (`ServiceChat.envoyer`/`diffuser`): what
+differs between them is the rendering, never the reply.
 
-⚠ **Aucun nom de canal n'est recopié.** Le fil de l'orchestration s'adresse par
-`NOM_ORCHESTRATION`, le port par `port_api` de la purge, les types de trame par
-les `FRAGMENT_CHAT_*` du canal : la leçon de #830 est qu'une constante recopiée
-de l'autre côté d'une frontière finit par désigner autre chose sans que rien ne
-le dise.
+⚠ **No channel name is copied.** The orchestration chat is addressed through
+`NOM_ORCHESTRATION`, the port through the purge's `port_api`, the frame types
+through the channel's `FRAGMENT_CHAT_*`: a constant copied across a boundary
+ends up designating something else without anything saying so (#830).
 """
 
 from __future__ import annotations
@@ -66,879 +66,873 @@ from maestro.controltower.state import (
 from maestro.engine.plafond import GESTE_ARRETER
 from maestro.providers.arbitrage import acte_trace
 
-#: Le chemin du fil de l'orchestrateur — la seule porte de lancement qu'un écran
-#: offre depuis #666, donc la seule que le banc a le droit d'emprunter.
-FIL = f"/api/chat/{NOM_ORCHESTRATION}"
+#: The path of the orchestrator chat — the only launch door a screen offers
+#: (#666), hence the only one the bench may take.
+ORCHESTRATION_CHAT = f"/api/chat/{NOM_ORCHESTRATION}"
 
-#: Délai d'une requête HTTP **ordinaire** : une réponse que l'API rend sans le
-#: modèle — déclarer, lire, créer, trancher. Court à dessein : une API figée doit
-#: arrêter le scénario vite, et le dire. Le suivi d'un run, lui, ne dépend pas de
-#: ce délai : il repose sur des lectures courtes répétées (`attendre_le_run`).
-DELAI_REQUETE_S = 30.0
+#: Timeout of an **ordinary** HTTP request: a reply the API returns without the
+#: model — declare, read, create, decide. Short on purpose: a frozen API must
+#: stop the scenario quickly, and say so. Polling a run does not depend on this
+#: timeout: it relies on repeated short reads (`wait_for_run`).
+REQUEST_TIMEOUT_S = 30.0
 
-#: Le délai laissé à un run pour se solder. Quarante minutes : un run réel décompose,
-#: exécute et agrège avec le vrai modèle, et ce modèle est depuis #1270 la dernière
-#: Opus pour chaque agent, plus lent et plus soigneux que Sonnet. Quinze minutes
-#: suffisaient sur Sonnet ; sur Opus 5.5, S6 (un Designer recruté en cours de run,
-#: qui dessine, anime puis vérifie son rendu) a été coupé à 18 min encore en vol, et
-#: rejoué sans borne serrée il a abouti en 31 min 18 s (passage 20260924-185935).
-#: Ce n'est pas un plafond de dépense — c'est la borne au-delà de laquelle le banc
-#: cesse d'attendre et le dit (`--delai` la règle).
+#: The time a run is given to settle. Forty minutes: a real run decomposes,
+#: executes and aggregates with the real model, and that model is the latest
+#: Opus for every agent (#1270), slower and more careful than Sonnet; a run
+#: that recruits, draws, animates then checks its rendering takes over half an
+#: hour. This is not a spending cap — it is the bound past which the bench
+#: stops waiting and says so (`--delai` sets it).
 #:
-#: C'est aussi la borne d'une requête dont **le modèle rédige la réponse**
-#: (`ClientAPI`, #1232) : l'écran n'en impose aucune à ces routes, et le banc
-#: n'invente pas pour elles un second chiffre — il leur accorde ce qu'il accorde
-#: déjà au modèle pour un run entier.
-DELAI_RUN_S = 2400.0
+#: It is also the bound of a request whose **reply the model drafts**
+#: (`APIClient`, #1232): the screen imposes none on those routes, and the bench
+#: does not invent a second figure for them — it grants them what it already
+#: grants the model for a whole run.
+RUN_TIMEOUT_S = 2400.0
 
-#: L'intervalle entre deux lectures d'un run en vol. Une seconde : le run dure
-#: des minutes, et interroger plus souvent ne ferait que charger l'API qu'on
-#: mesure.
-INTERVALLE_SUIVI_S = 1.0
+#: The interval between two reads of an in-flight run. One second: the run
+#: lasts minutes, and polling more often would only load the API being measured.
+POLL_INTERVAL_S = 1.0
 
-#: La durée d'une image d'écran, à 60 Hz — le grain auquel une personne **voit**
-#: une réponse s'écrire (#1265). Deux incréments reçus dans la même image
-#: s'affichent ensemble : pour qui regarde, ils n'en font qu'un. C'est ce qui
-#: sépare le direct d'un bloc débité en rafale — un transport qui a tout tamponné
-#: rend ses trames à quelques microsecondes d'écart, un modèle qui rédige les
-#: espace de dizaines de millisecondes (seize incréments visibles en 3,1 s au
-#: bouclage du 2026-09-24). Ce n'est pas un seuil choisi pour le banc : c'est
-#: l'écran de la personne, au rafraîchissement le plus courant — et le plus
-#: indulgent pour une rafale.
-IMAGE_S = 1 / 60
+#: The duration of one screen frame, at 60 Hz — the grain at which a person
+#: **sees** a reply being written (#1265). Two increments received within the
+#: same frame are displayed together: to the viewer, they are one. This is what
+#: separates live streaming from a block flushed in a burst — a transport that
+#: buffered everything returns its frames microseconds apart, a model that
+#: drafts them spaces them by tens of milliseconds. It is not a threshold picked
+#: for the bench: it is the person's screen, at the most common refresh rate —
+#: and the most lenient one towards a burst.
+SCREEN_FRAME_S = 1 / 60
 
 
-class ErreurAPI(RuntimeError):
-    """L'API a refusé, ou n'a pas répondu ce que le banc attendait.
+class APIError(RuntimeError):
+    """The API refused, or did not answer what the bench expected.
 
-    Porte le `statut` HTTP (0 quand rien n'a répondu) et le `chemin` visé : un
-    scénario rouge doit pouvoir dire *où* il s'est arrêté, pas seulement qu'il
-    s'est arrêté.
+    Carries the HTTP `status` (0 when nothing answered) and the targeted `path`:
+    a red scenario must be able to say *where* it stopped, not only that it
+    stopped.
     """
 
-    def __init__(self, message: str, *, statut: int = 0, chemin: str = "") -> None:
+    def __init__(self, message: str, *, status: int = 0, path: str = "") -> None:
         super().__init__(message)
-        self.statut = statut
-        self.chemin = chemin
+        self.status = status
+        self.path = path
 
 
 @dataclass(frozen=True)
-class Reponse:
-    """Ce qu'un transport rend : le statut, le corps décodé, le texte brut."""
+class Response:
+    """What a transport returns: the status, the decoded body, the raw text."""
 
-    statut: int
-    corps: Any = None
-    texte: str = ""
+    status: int
+    body: Any = None
+    text: str = ""
 
     @property
     def ok(self) -> bool:
-        """La requête a-t-elle abouti (2xx) ?"""
-        return 200 <= self.statut < 300
+        """Did the request succeed (2xx)?"""
+        return 200 <= self.status < 300
 
 
 @dataclass(frozen=True)
-class Trame:
-    """Une trame du flux d'une réponse, et l'instant où le banc l'a **reçue** (#1265).
+class StreamFrame:
+    """One frame of a reply's stream, and the instant the bench **received** it (#1265).
 
-    `donnees` est le `FragmentChat` tel que l'API l'a sérialisé (`data: <json>`),
-    sans rien rejuger. `instant` est lu à la réception, sur l'horloge du
-    transport : c'est ce que ni la paire de `POST …/messages` ni le fil relu ne
-    donnent, et c'est tout ce qui distingue une réponse écrite sous les yeux d'une
-    réponse posée d'un coup.
+    `data` is the `FragmentChat` as the API serialized it (`data: <json>`),
+    with nothing re-judged. `instant` is read on receipt, on the transport's
+    clock: neither the `POST …/messages` pair nor the re-read chat provide it,
+    and it is all that tells a reply written before one's eyes from a reply
+    dropped at once.
     """
 
     instant: float
-    donnees: Mapping[str, Any]
+    data: Mapping[str, Any]
 
     @property
     def type(self) -> str:
-        """Le type de la trame — un des `FRAGMENT_CHAT_*` du canal."""
-        return str(self.donnees.get("type") or "")
+        """The frame type — one of the channel's `FRAGMENT_CHAT_*`."""
+        return str(self.data.get("type") or "")
 
 
 @dataclass(frozen=True)
-class Echange:
-    """Une réponse reçue **par le flux**, trame par trame — ce que l'écran voit venir (#1265).
+class Exchange:
+    """A reply received **through the stream**, frame by frame — what the screen sees (#1265).
 
-    `envoi` est l'instant où la requête est partie, sur la même horloge que les
-    trames : l'attente se mesure de là. `statut` et `texte` portent un refus —
-    un 422 part avant la première trame, en statut HTTP comme sur toute route.
+    `sent_at` is the instant the request left, on the same clock as the
+    frames: the wait is measured from there. `status` and `text` carry a
+    refusal — a 422 leaves before the first frame, as an HTTP status like on
+    any route.
 
-    Les mesures sont **structurelles** et ne lisent aucun mot (#746) : des trames
-    `fragment` qui portent du texte, des trames `etape`, et leurs instants.
+    Measurements are **structural** and read no word (#746): `fragment` frames
+    that carry text, `etape` frames, and their instants.
     """
 
-    statut: int
-    envoi: float = 0.0
-    trames: tuple[Trame, ...] = ()
-    texte: str = ""
+    status: int
+    sent_at: float = 0.0
+    frames: tuple[StreamFrame, ...] = ()
+    text: str = ""
 
     @property
     def ok(self) -> bool:
-        """Le flux s'est-il ouvert (2xx) ?"""
-        return 200 <= self.statut < 300
+        """Did the stream open (2xx)?"""
+        return 200 <= self.status < 300
 
     @property
-    def cloture(self) -> Trame | None:
-        """La dernière trame — celle qui dit comment l'échange s'est terminé."""
-        return self.trames[-1] if self.trames else None
+    def closing(self) -> StreamFrame | None:
+        """The last frame — the one that says how the exchange ended."""
+        return self.frames[-1] if self.frames else None
 
     @property
-    def reponse(self) -> dict[str, Any]:
-        """Le message de l'agent, tel que la trame `fin` le porte — `{}` sans elle.
+    def response(self) -> dict[str, Any]:
+        """The agent's message, as the `fin` frame carries it — `{}` without it.
 
-        C'est le message **persisté** (`ServiceChat._repondre`) : le même que la
-        seconde moitié de la paire de `POST …/messages`.
+        This is the **persisted** message (`ServiceChat._repondre`): the same as
+        the second half of the `POST …/messages` pair.
         """
-        cloture = self.cloture
-        if cloture is None or cloture.type != FRAGMENT_CHAT_FIN:
+        closing = self.closing
+        if closing is None or closing.type != FRAGMENT_CHAT_FIN:
             return {}
-        message = cloture.donnees.get("message")
+        message = closing.data.get("message")
         return dict(message) if isinstance(message, Mapping) else {}
 
     @property
-    def increments(self) -> tuple[Trame, ...]:
-        """Les trames qui **ajoutent du texte** à l'écran — un `fragment` vide n'en ajoute pas."""
+    def increments(self) -> tuple[StreamFrame, ...]:
+        """The frames that **add text** to the screen — an empty `fragment` adds none."""
         return tuple(
-            trame
-            for trame in self.trames
-            if trame.type == FRAGMENT_CHAT_DELTA and str(trame.donnees.get("delta") or "")
+            frame
+            for frame in self.frames
+            if frame.type == FRAGMENT_CHAT_DELTA and str(frame.data.get("delta") or "")
         )
 
     @property
-    def etapes(self) -> tuple[dict[str, str], ...]:
-        """Les étapes publiées en direct (#1223) — celles qui portent un libellé.
+    def steps(self) -> tuple[dict[str, str], ...]:
+        """The steps published live (#1223) — those that carry a label.
 
-        Une étape sans libellé n'aurait rien à afficher, et l'écran la saute
-        (`etapes_depuis` fait de même au rechargement) : la compter dirait « il a
-        lu » d'une lecture que personne n'a vue.
+        A step without a label would have nothing to display, and the screen
+        skips it (`etapes_depuis` does the same on reload): counting it would
+        say "it read" about a read nobody saw.
         """
-        vues: list[dict[str, str]] = []
-        for trame in self.trames:
-            etape = trame.donnees.get("etape")
-            if trame.type != FRAGMENT_CHAT_ETAPE or not isinstance(etape, Mapping):
+        seen: list[dict[str, str]] = []
+        for frame in self.frames:
+            step = frame.data.get("etape")
+            if frame.type != FRAGMENT_CHAT_ETAPE or not isinstance(step, Mapping):
                 continue
-            libelle = str(etape.get("libelle") or "")
-            if libelle:
-                vues.append({"libelle": libelle, "detail": str(etape.get("detail") or "")})
-        return tuple(vues)
+            label = str(step.get("libelle") or "")
+            if label:
+                seen.append({"libelle": label, "detail": str(step.get("detail") or "")})
+        return tuple(seen)
 
     @property
-    def images(self) -> int:
-        """En combien d'images d'écran le texte de la réponse est apparu — 0 sans incrément.
+    def screen_frames(self) -> int:
+        """In how many screen frames the reply's text appeared — 0 without an increment.
 
-        Chaque incrément tombe dans l'image que son instant désigne, comptée depuis
-        le **premier** : ancrer là, et non sur une horloge absolue, fait qu'une
-        rafale de quelques microsecondes ne chevauche jamais deux images par
-        hasard. Le rang est arrondi à la microseconde d'image avant d'être tronqué :
-        en flottants, « une image plus tard » vaut 0,999… image, et retomberait
-        dans la précédente.
+        Each increment falls in the frame its instant designates, counted from
+        the **first** one: anchoring there, not on an absolute clock, keeps a
+        burst of a few microseconds from straddling two frames by chance. The
+        rank is rounded to the micro-frame before being truncated: in floating
+        point, "one frame later" is 0.999… frame, and would fall back into the
+        previous one.
         """
-        instants = [trame.instant for trame in self.increments]
+        instants = [frame.instant for frame in self.increments]
         if not instants:
             return 0
-        premier = instants[0]
-        return len({math.floor(round((i - premier) / IMAGE_S, 6)) for i in instants})
+        first = instants[0]
+        return len({math.floor(round((i - first) / SCREEN_FRAME_S, 6)) for i in instants})
 
     @property
-    def attente_s(self) -> float | None:
-        """De l'envoi au premier incrément — ce que couvre l'indicateur d'attente.
+    def wait_s(self) -> float | None:
+        """From sending to the first increment — what the waiting indicator covers.
 
-        `None` quand aucun texte n'est venu : il n'y a pas eu de fin d'attente.
+        `None` when no text came: the wait never ended.
         """
         increments = self.increments
-        return increments[0].instant - self.envoi if increments else None
+        return increments[0].instant - self.sent_at if increments else None
 
     @property
-    def ecriture_s(self) -> float:
-        """Du premier incrément au dernier — le temps pendant lequel le texte s'écrit."""
+    def writing_s(self) -> float:
+        """From the first increment to the last — the time during which the text is written."""
         increments = self.increments
         return increments[-1].instant - increments[0].instant if increments else 0.0
 
 
 class Transport(Protocol):
-    """Ce que le banc demande à un transport HTTP — et rien de plus.
+    """What the bench asks of an HTTP transport — and nothing more.
 
-    Un protocole plutôt qu'un client concret, pour la raison qui a fait celui de
-    `maestro.controltower.purge` : c'est ce qui permet aux tests de jouer le
-    déroulé entier contre une fausse API, sans réseau ni serveur.
+    A protocol rather than a concrete client, for the same reason as the one in
+    `maestro.controltower.purge`: it lets the tests play the whole run against
+    a fake API, with no network and no server.
 
-    Deux gestes : une requête dont on attend la réponse entière (`demander`), et
-    une requête dont on **écoute** la réponse venir (`flux`, #1265). Le second
-    n'est pas un détail du premier : c'est le transport qui date chaque trame, et
-    une date prise après coup ne dirait plus rien du direct.
+    Two actions: a request whose whole reply is awaited (`request`), and a
+    request whose reply is **listened to** as it comes (`stream`, #1265). The
+    second is not a detail of the first: the transport timestamps each frame,
+    and a timestamp taken after the fact would say nothing about live streaming.
     """
 
-    def demander(
+    def request(
         self,
-        methode: str,
-        chemin: str,
+        method: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
-        delai_s: float | None = None,
-    ) -> Reponse:
-        """Joue la requête — `delai_s` la borne, `None` laissant le délai du transport."""
+        timeout_s: float | None = None,
+    ) -> Response:
+        """Play the request — `timeout_s` bounds it, `None` keeps the transport's timeout."""
         ...
 
-    def flux(
+    def stream(
         self,
-        chemin: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
-        delai_s: float | None = None,
-    ) -> Echange:
-        """Poste `corps` sur une route SSE et rend l'échange, chaque trame datée à sa réception."""
+        body: Mapping[str, Any] | None = None,
+        timeout_s: float | None = None,
+    ) -> Exchange:
+        """Post `body` to an SSE route and return the exchange, each frame dated on receipt."""
         ...
 
 
-class TransportHTTP:
-    """Le transport réel : `httpx2` sur la boucle locale, en synchrone.
+class HTTPTransport:
+    """The real transport: `httpx2` on the loopback, synchronous.
 
-    Synchrone à dessein : le banc est un déroulé, pas un serveur — il fait une
-    chose après l'autre et attend chaque fois de savoir ce qui s'est passé.
+    Synchronous on purpose: the bench is a sequence, not a server — it does one
+    thing after the other and waits each time to know what happened.
 
-    Il porte le **jeton de l'API locale** (#638) sur chaque requête, résolu par
-    `maestro.controltower.acces` : le banc frappe la vraie API, qui sert durcie,
-    et l'en-tête se pose là où sont déjà l'URL et le délai — jamais recopié dans
-    un scénario. Vide en régime ouvert.
+    It carries the **local API token** (#638) on every request, resolved by
+    `maestro.controltower.acces`: the bench hits the real API, which serves
+    hardened, and the header is set where the URL and the timeout already
+    are — never copied into a scenario. Empty in open mode.
     """
 
-    def __init__(self, base: str, *, delai_s: float = DELAI_REQUETE_S) -> None:
+    def __init__(self, base: str, *, timeout_s: float = REQUEST_TIMEOUT_S) -> None:
         self._base = base.rstrip("/")
-        self._delai_s = delai_s
-        self._entetes = entetes_client()
+        self._timeout_s = timeout_s
+        self._headers = entetes_client()
 
     @property
     def base(self) -> str:
-        """L'adresse de l'API que ce transport vise."""
+        """The address of the API this transport targets."""
         return self._base
 
-    def demander(
+    def request(
         self,
-        methode: str,
-        chemin: str,
+        method: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
-        delai_s: float | None = None,
-    ) -> Reponse:
-        """Joue la requête et rend sa réponse — une panne réseau devient `ErreurAPI`.
+        timeout_s: float | None = None,
+    ) -> Response:
+        """Play the request and return its reply — a network failure becomes `APIError`.
 
-        Un délai dépassé **n'est pas** une API injoignable, et le message les
-        sépare (#1232) : « API injoignable (timed out) » a fait chercher une
-        panne de l'API là où elle répondait, mais plus lentement que le banc ne
-        l'attendait.
+        An exceeded timeout **is not** an unreachable API, and the message
+        tells them apart (#1232): an API that answers more slowly than the bench
+        expects is not down.
         """
         import httpx2
 
-        delai = self._delai_s if delai_s is None else delai_s
+        timeout = self._timeout_s if timeout_s is None else timeout_s
         try:
-            with httpx2.Client(timeout=delai) as client:
-                brute = client.request(
-                    methode,
-                    f"{self._base}{chemin}",
-                    json=None if corps is None else dict(corps),
+            with httpx2.Client(timeout=timeout) as client:
+                raw = client.request(
+                    method,
+                    f"{self._base}{path}",
+                    json=None if body is None else dict(body),
                     params=dict(params or {}),
-                    headers=dict(self._entetes),
+                    headers=dict(self._headers),
                 )
-        except httpx2.TimeoutException as echec:
-            raise ErreurAPI(
-                f"l'API n'a pas répondu en {delai:g} s ({methode} {chemin})",
-                chemin=chemin,
-            ) from echec
-        except httpx2.HTTPError as echec:  # pragma: no cover - API éteinte, réseau coupé
-            raise ErreurAPI(f"API injoignable ({echec})", chemin=chemin) from echec
-        texte = brute.text
+        except httpx2.TimeoutException as failure:
+            raise APIError(
+                f"l'API n'a pas répondu en {timeout:g} s ({method} {path})",
+                path=path,
+            ) from failure
+        except httpx2.HTTPError as failure:  # pragma: no cover - API down, network cut
+            raise APIError(f"API injoignable ({failure})", path=path) from failure
+        text = raw.text
         try:
-            corps_decode = json.loads(texte) if texte else None
+            decoded_body = json.loads(text) if text else None
         except ValueError:
-            corps_decode = None
-        return Reponse(statut=brute.status_code, corps=corps_decode, texte=texte)
+            decoded_body = None
+        return Response(status=raw.status_code, body=decoded_body, text=text)
 
-    def flux(
+    def stream(
         self,
-        chemin: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
-        delai_s: float | None = None,
-    ) -> Echange:
-        """Poste sur une route SSE et **écoute** la réponse venir (#1265).
+        body: Mapping[str, Any] | None = None,
+        timeout_s: float | None = None,
+    ) -> Exchange:
+        """Post to an SSE route and **listen** to the reply as it comes (#1265).
 
-        Le corps est lu ligne à ligne pendant qu'il arrive, et chaque événement
-        est daté quand sa ligne vide le clôt — l'instant où un `EventSource` le
-        remettrait à l'écran. `time.perf_counter` et non `time.monotonic` : sous
-        Windows, le second avance par pas de ~16 ms, c'est-à-dire d'une image
-        entière, et ne séparerait plus une rafale d'un direct.
+        The body is read line by line while it arrives, and each event is
+        timestamped when its blank line closes it — the instant an `EventSource`
+        would hand it to the screen. `time.perf_counter` and not
+        `time.monotonic`: on Windows, the latter advances in ~16 ms steps, that
+        is a whole screen frame, and would no longer separate a burst from live
+        streaming.
 
-        `delai_s` borne l'attente **entre deux lectures**, pas l'échange entier :
-        c'est le silence d'une API figée qu'on veut arrêter, jamais une réponse
-        longue qui continue de s'écrire.
+        `timeout_s` bounds the wait **between two reads**, not the whole
+        exchange: what must be stopped is the silence of a frozen API, never a
+        long reply that keeps being written.
         """
         import httpx2
 
-        delai = self._delai_s if delai_s is None else delai_s
-        trames: list[Trame] = []
-        donnees: list[str] = []
-        envoi = time.perf_counter()
+        timeout = self._timeout_s if timeout_s is None else timeout_s
+        frames: list[StreamFrame] = []
+        data: list[str] = []
+        sent_at = time.perf_counter()
         try:
             with (
-                httpx2.Client(timeout=delai) as client,
+                httpx2.Client(timeout=timeout) as client,
                 client.stream(
                     "POST",
-                    f"{self._base}{chemin}",
-                    json=None if corps is None else dict(corps),
-                    headers={**dict(self._entetes), "Accept": "text/event-stream"},
-                ) as brute,
+                    f"{self._base}{path}",
+                    json=None if body is None else dict(body),
+                    headers={**dict(self._headers), "Accept": "text/event-stream"},
+                ) as raw,
             ):
-                if not 200 <= brute.status_code < 300:
-                    brute.read()
-                    return Echange(statut=brute.status_code, envoi=envoi, texte=brute.text)
-                for ligne in brute.iter_lines():
-                    if ligne.startswith("data:"):
-                        donnees.append(ligne[len("data:") :].removeprefix(" "))
+                if not 200 <= raw.status_code < 300:
+                    raw.read()
+                    return Exchange(status=raw.status_code, sent_at=sent_at, text=raw.text)
+                for line in raw.iter_lines():
+                    if line.startswith("data:"):
+                        data.append(line[len("data:") :].removeprefix(" "))
                         continue
-                    if ligne.strip() or not donnees:
+                    if line.strip() or not data:
                         continue
-                    trame = _trame(time.perf_counter(), donnees)
-                    donnees = []
-                    if trame is not None:
-                        trames.append(trame)
-                statut = brute.status_code
-        except httpx2.TimeoutException as echec:
-            raise ErreurAPI(
-                f"l'API n'a plus rien envoyé en {delai:g} s (POST {chemin})", chemin=chemin
-            ) from echec
-        except httpx2.HTTPError as echec:  # pragma: no cover - API éteinte, flux coupé
-            raise ErreurAPI(f"flux interrompu ({echec})", chemin=chemin) from echec
-        # Un flux clos sans ligne vide finale laisse son dernier événement en suspens.
-        derniere = _trame(time.perf_counter(), donnees) if donnees else None
-        if derniere is not None:
-            trames.append(derniere)
-        return Echange(statut=statut, envoi=envoi, trames=tuple(trames))
+                    frame = _frame(time.perf_counter(), data)
+                    data = []
+                    if frame is not None:
+                        frames.append(frame)
+                status = raw.status_code
+        except httpx2.TimeoutException as failure:
+            raise APIError(
+                f"l'API n'a plus rien envoyé en {timeout:g} s (POST {path})", path=path
+            ) from failure
+        except httpx2.HTTPError as failure:  # pragma: no cover - API down, stream cut
+            raise APIError(f"flux interrompu ({failure})", path=path) from failure
+        # A stream closed without a final blank line leaves its last event pending.
+        last = _frame(time.perf_counter(), data) if data else None
+        if last is not None:
+            frames.append(last)
+        return Exchange(status=status, sent_at=sent_at, frames=tuple(frames))
 
 
-def _trame(instant: float, donnees: Sequence[str]) -> Trame | None:
-    """L'événement SSE fait de ces lignes `data:` — `None` s'il n'est pas un objet JSON.
+def _frame(instant: float, data: Sequence[str]) -> StreamFrame | None:
+    """The SSE event made of these `data:` lines — `None` if it is not a JSON object.
 
-    Une trame illisible est **sautée** : elle ne dirait rien au banc, et la
-    compter fausserait le décompte des incréments. Les trames du canal sont des
-    objets (`FragmentChat.to_dict`) ; tout le reste est du bruit de transport.
+    An unreadable frame is **skipped**: it would tell the bench nothing, and
+    counting it would skew the count of increments. The channel's frames are
+    objects (`FragmentChat.to_dict`); anything else is transport noise.
     """
     try:
-        objet = json.loads("\n".join(donnees))
+        obj = json.loads("\n".join(data))
     except ValueError:
         return None
-    return Trame(instant=instant, donnees=objet) if isinstance(objet, Mapping) else None
+    return StreamFrame(instant=instant, data=obj) if isinstance(obj, Mapping) else None
 
 
-def base_locale(environnement: Mapping[str, str] | None = None) -> str:
-    """L'adresse de l'API locale — le port de la purge, jamais un second réglage."""
-    env = None if environnement is None else dict(environnement)
+def local_base(environment: Mapping[str, str] | None = None) -> str:
+    """The address of the local API — the purge's port, never a second setting."""
+    env = None if environment is None else dict(environment)
     return f"http://127.0.0.1:{port_api(env)}"
 
 
-class ClientAPI:
-    """Les verbes du banc au-dessus d'un transport : un seul endroit qui connaît l'API.
+class APIClient:
+    """The bench verbs on top of a transport: the one place that knows the API.
 
-    ## Deux délais, selon qui rédige la réponse (#1232)
+    ## Two timeouts, depending on who drafts the reply (#1232)
 
-    La plupart des routes répondent sans le modèle, et le délai ordinaire du
-    transport leur suffit. Huit ne le peuvent pas : `envoyer` et
-    `envoyer_en_direct` (le fil juge le message et rédige sa réponse, rendue
-    d'un coup ou au fil de l'eau), `proposition_equipe` (un playbook rédigé par
-    rôle, #257), `declarer_par_le_fil` (la réponse rédigée sur le projet
-    déclaré, et la lecture d'un dossier importé, #1294), `trancher_cadrage` et
-    `recruter` (le geste exécuté, le modèle en parle, #1262), `repondre_question`
-    et `trancher_piece` (la suite comprise par le modèle, et la pièce suivante
-    vérifiée par l'exécution, #1161). Elles durent ce que dure
-    le modèle, et **l'écran ne les borne pas** : un banc qui les coupait à 30 s
-    jugeait un produit plus pressé que celui qu'un utilisateur a sous les yeux.
-    Mesuré le 2026-09-23 : la proposition d'équipe a tenu en 17 s, puis ≈ 26 s,
-    puis a dépassé 30 s sur la première requête d'une API qui venait de démarrer
-    — et S1 n'a jamais envoyé sa demande. Puis le 2026-11-03 (#1576) : le cadrage
-    a tenu entre 26 et 29 s, puis a dépassé 30 s, et le comparatif p5 s'est rendu
-    empêché avant que le run parte.
+    Most routes answer without the model, and the transport's ordinary timeout
+    is enough for them. Eight cannot: `send` and `send_streaming` (the chat
+    judges the message and drafts its reply, returned at once or as it is
+    written), `team_proposal` (one playbook drafted per role, #257),
+    `declare_through_chat` (the reply drafted on the declared project, and the
+    read of an imported folder, #1294), `decide_framing` and `recruit` (the
+    action executed, the model talks about it, #1262), `answer_question` and
+    `decide_item` (the follow-up understood by the model, and the next item
+    checked by execution, #1161). They last as long as the model does, and
+    **the screen does not bound them**: a bench that cut them at 30 s would
+    judge a product in more of a hurry than the one a user has before their
+    eyes (#1576).
 
-    Ces huit verbes reçoivent donc `delai_modele_s`, la borne que le banc accorde
-    déjà au modèle pour un run (`--delai`, `DELAI_RUN_S`) : une borne contre une
-    API figée, pas une attente. Le classement se fait **ici, sur le code des
-    routes**, et il se revoit quand une route change de nature : `trancher_cadrage`
-    et `recruter` répondaient sans le modèle jusqu'à ce que #1262 lui rende leur
-    parole, et le banc ne l'a vu qu'en se faisant couper (#1576).
+    These eight verbs therefore receive `model_timeout_s`, the bound the bench
+    already grants the model for a run (`--delai`, `RUN_TIMEOUT_S`): a bound
+    against a frozen API, not a wait. The classification is made **here, from
+    the routes' code**, and is revisited whenever a route changes nature — a
+    route that starts letting the model speak moves into this set (#1262,
+    #1576).
     """
 
-    def __init__(self, transport: Transport, *, delai_modele_s: float = DELAI_RUN_S) -> None:
+    def __init__(self, transport: Transport, *, model_timeout_s: float = RUN_TIMEOUT_S) -> None:
         self._transport = transport
-        self._delai_modele_s = delai_modele_s
+        self._model_timeout_s = model_timeout_s
 
-    # --- Le socle -------------------------------------------------------
+    # --- Foundation -----------------------------------------------------
 
-    def _appel(
+    def _call(
         self,
-        methode: str,
-        chemin: str,
+        method: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
-        attendus: Sequence[int] = (200, 201),
-        delai_s: float | None = None,
+        expected: Sequence[int] = (200, 201),
+        timeout_s: float | None = None,
     ) -> Any:
-        """Joue la requête et rend son corps — tout statut inattendu lève."""
-        reponse = self._transport.demander(
-            methode, chemin, corps=corps, params=params, delai_s=delai_s
+        """Play the request and return its body — any unexpected status raises."""
+        response = self._transport.request(
+            method, path, body=body, params=params, timeout_s=timeout_s
         )
-        if reponse.statut not in attendus:
-            raise ErreurAPI(
-                f"{methode} {chemin} → {reponse.statut} : {reponse.texte[:400]}",
-                statut=reponse.statut,
-                chemin=chemin,
+        if response.status not in expected:
+            raise APIError(
+                f"{method} {path} → {response.status} : {response.text[:400]}",
+                status=response.status,
+                path=path,
             )
-        return reponse.corps
+        return response.body
 
-    def sante(self) -> bool:
-        """L'API répond-elle ? Une réponse d'erreur compte : ce qu'on veut savoir
-        est si un process sert ce port, pas s'il va bien (même règle que la purge)."""
+    def health(self) -> bool:
+        """Does the API answer? An error reply counts: what matters is whether a
+        process serves this port, not whether it is well (same rule as the purge)."""
         try:
-            return self._transport.demander("GET", "/api/sante").statut > 0
-        except ErreurAPI:
+            return self._transport.request("GET", "/api/sante").status > 0
+        except APIError:
             return False
 
-    def espace(self) -> str:
-        """L'espace de données que sert l'API (#1164) — `""` si elle ne le dit pas.
+    def namespace(self) -> str:
+        """The data namespace the API serves (#1164) — `""` if it does not say.
 
-        C'est ce que le banc confronte au banc de sa copie avant de sauver un
-        état : sauver les données d'une autre stack que celle où il a joué ferait
-        rouvrir un état qui n'est pas celui du passage.
+        The bench checks it against its copy's namespace before saving a state:
+        saving the data of another stack than the one it played on would reopen
+        a state that is not the trial's.
         """
         try:
-            reponse = self._transport.demander("GET", "/api/sante")
-        except ErreurAPI:
+            response = self._transport.request("GET", "/api/sante")
+        except APIError:
             return ""
-        corps = reponse.corps if isinstance(reponse.corps, Mapping) else {}
-        return str(corps.get("espace") or "")
+        body = response.body if isinstance(response.body, Mapping) else {}
+        return str(body.get("espace") or "")
 
-    # --- Les projets ----------------------------------------------------
+    # --- Projects -------------------------------------------------------
 
-    def declarer_projet(self, nom: str, racine: str, *, origine: str) -> str:
-        """Déclare un projet jetable et rend son identifiant."""
-        fiche = self._appel(
-            "POST", "/api/projets", corps={"nom": nom, "racine": racine, "origine": origine}
+    def declare_project(self, name: str, root: str, *, origin: str) -> str:
+        """Declare a disposable project and return its identifier."""
+        record = self._call(
+            "POST", "/api/projets", body={"nom": name, "racine": root, "origine": origin}
         )
-        return str(fiche["id"])
+        return str(record["id"])
 
-    def retirer_projet(self, projet_id: str) -> None:
-        """Oublie la déclaration — le dossier sur le disque, lui, reste (#221)."""
-        self._appel("DELETE", f"/api/projets/{projet_id}", attendus=(200, 404))
+    def remove_project(self, project_id: str) -> None:
+        """Forget the declaration — the folder on disk stays (#221)."""
+        self._call("DELETE", f"/api/projets/{project_id}", expected=(200, 404))
 
-    def versionner_projet(self, projet_id: str) -> dict[str, Any]:
-        """Met le projet sous Git par le geste de l'écran Projets (#855) et rend sa fiche.
+    def version_project(self, project_id: str) -> dict[str, Any]:
+        """Put the project under Git through the Projects screen (#855) and return its record.
 
-        Le verbe du produit (`ProjectStore.enable_versioning`, #704) : `git init` et un
-        premier commit de la racine. Le banc ne touche jamais à Git lui-même.
+        The product's verb (`ProjectStore.enable_versioning`, #704): `git init`
+        and a first commit of the root. The bench never touches Git itself.
         """
-        fiche: dict[str, Any] = dict(
-            self._appel("POST", f"/api/projets/{projet_id}/versionner") or {}
+        record: dict[str, Any] = dict(
+            self._call("POST", f"/api/projets/{project_id}/versionner") or {}
         )
-        return fiche
+        return record
 
-    def projets(self) -> list[dict[str, Any]]:
-        """Les projets déclarés, tels que l'API les sert — racine canonicalisée, VCS constaté."""
-        fiches: list[dict[str, Any]] = list(self._appel("GET", "/api/projets") or [])
-        return fiches
+    def projects(self) -> list[dict[str, Any]]:
+        """The declared projects, as the API serves them — canonical root, observed VCS."""
+        records: list[dict[str, Any]] = list(self._call("GET", "/api/projets") or [])
+        return records
 
-    # --- L'équipe -------------------------------------------------------
+    # --- Team -----------------------------------------------------------
 
-    def proposition_equipe(
-        self, projet_id: str, *, renfort: Mapping[str, Any] | None = None
+    def team_proposal(
+        self, project_id: str, *, reinforcement: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
-        """L'équipe que l'analyse du projet appelle (#1039) — rien n'est créé ici.
+        """The team the project analysis calls for (#1039) — nothing is created here.
 
-        Le modèle en rédige les playbooks : la marge du modèle, pas le délai ordinaire.
+        The model drafts its playbooks: the model's margin, not the ordinary timeout.
 
-        `renfort` (#1227) demande **le seul rôle** qu'un run a proposé dans le fil
-        — son gabarit et sa raison, tels que la demande les porte —, exactement
-        comme la carte du fil le rapporte à la route (`EquipeDansLeFil`).
+        `reinforcement` (#1227) asks for **the single role** a run proposed in
+        the chat — its template and its reason, as the request carries them —,
+        exactly as the chat card reports it to the route (`EquipeDansLeFil`).
         """
-        propose: dict[str, Any] = self._appel(
+        proposed: dict[str, Any] = self._call(
             "POST",
-            f"/api/projets/{projet_id}/equipe/proposition",
-            corps={"renfort": dict(renfort)} if renfort is not None else None,
-            delai_s=self._delai_modele_s,
+            f"/api/projets/{project_id}/equipe/proposition",
+            body={"renfort": dict(reinforcement)} if reinforcement is not None else None,
+            timeout_s=self._model_timeout_s,
         )
-        return propose
+        return proposed
 
-    def creer_equipe(self, projet_id: str, validee: Mapping[str, Any]) -> dict[str, Any]:
-        """Crée l'équipe validée par la voie de l'étape d'équipe (#1040)."""
-        rapport: dict[str, Any] = self._appel(
-            "POST", f"/api/projets/{projet_id}/equipe", corps=validee
+    def create_team(self, project_id: str, validated: Mapping[str, Any]) -> dict[str, Any]:
+        """Create the validated team through the team step's route (#1040)."""
+        report: dict[str, Any] = self._call(
+            "POST", f"/api/projets/{project_id}/equipe", body=validated
         )
-        return rapport
+        return report
 
-    def playbooks(self, projet_id: str) -> dict[str, str]:
-        """Ce que chaque agent de l'équipe du projet **reçoit** : le playbook que le moteur charge.
+    def playbooks(self, project_id: str) -> dict[str, str]:
+        """What each agent of the project's team **receives**: the playbook the engine loads.
 
-        L'équipe par le catalogue du projet (#1038), puis le playbook courant de chacun
-        (`GET /api/playbooks/{agent}`) — la version publiée, sinon celui de sa fiche :
-        c'est le contenu que l'exécuteur relit à chaque tâche, pas la fiche seule (#1520).
+        The team through the project's catalog (#1038), then each one's current
+        playbook (`GET /api/playbooks/{agent}`) — the published version, else
+        the one from its definition: this is the content the executor re-reads at
+        every task, not the definition alone (#1520).
         """
-        params = {"projet": projet_id}
-        fiches = self._appel("GET", "/api/catalogue", params=params) or []
-        recus: dict[str, str] = {}
-        for fiche in fiches:
-            nom = str(fiche.get("nom") or "") if isinstance(fiche, Mapping) else ""
-            if not nom:
+        params = {"projet": project_id}
+        definitions = self._call("GET", "/api/catalogue", params=params) or []
+        received: dict[str, str] = {}
+        for definition in definitions:
+            name = str(definition.get("nom") or "") if isinstance(definition, Mapping) else ""
+            if not name:
                 continue
-            courant = self._appel("GET", f"/api/playbooks/{nom}", params=params) or {}
-            recus[nom] = str(courant.get("contenu") or "")
-        return recus
+            current = self._call("GET", f"/api/playbooks/{name}", params=params) or {}
+            received[name] = str(current.get("contenu") or "")
+        return received
 
-    # --- Le fil ---------------------------------------------------------
+    # --- Chat -----------------------------------------------------------
 
-    def ouvrir_conversation(self) -> str:
-        """Une conversation neuve sur le fil de l'orchestrateur.
+    def open_conversation(self) -> str:
+        """A new conversation on the orchestrator chat.
 
-        Neuve à chaque scénario, et c'est une condition de l'oracle : la demande
-        de cadrage comme celle de recrutement sont des propriétés de la **suite**
-        des messages (`proposition_en_attente`), donc un fil déjà chargé ferait
-        trancher une demande qui n'est pas celle du scénario.
+        New for every scenario, and this is a condition of the oracle: the
+        framing request and the recruiting request are properties of the
+        **sequence** of messages (`proposition_en_attente`), so an already
+        loaded chat would decide a request that is not the scenario's.
         """
-        corps = self._appel("POST", f"{FIL}/conversations")
-        return str(corps["conversation"]["id"])
+        body = self._call("POST", f"{ORCHESTRATION_CHAT}/conversations")
+        return str(body["conversation"]["id"])
 
-    def envoyer(self, contenu: str, *, projet_id: str, conversation: str) -> dict[str, Any]:
-        """Envoie un message d'utilisateur et rend **la réponse de l'agent**.
+    def send(self, content: str, *, project_id: str, conversation: str) -> dict[str, Any]:
+        """Send a user message and return **the agent's reply**.
 
-        Le modèle la rédige : la marge du modèle, pas le délai ordinaire.
+        The model drafts it: the model's margin, not the ordinary timeout.
         """
-        corps = self._appel(
+        body = self._call(
             "POST",
-            f"{FIL}/messages",
-            corps={"contenu": contenu, "projet_id": projet_id, "conversation": conversation},
-            delai_s=self._delai_modele_s,
+            f"{ORCHESTRATION_CHAT}/messages",
+            body={"contenu": content, "projet_id": project_id, "conversation": conversation},
+            timeout_s=self._model_timeout_s,
         )
-        return _reponse_de(corps, chemin=f"{FIL}/messages")
+        return _response_from(body, path=f"{ORCHESTRATION_CHAT}/messages")
 
-    def envoyer_en_direct(
-        self, contenu: str, *, projet_id: str, conversation: str
-    ) -> Echange:
-        """Envoie un message **par le flux que l'écran emprunte**, et rend l'échange reçu (#1265).
+    def send_streaming(self, content: str, *, project_id: str, conversation: str) -> Exchange:
+        """Send a message **through the stream the screen uses**, and return the exchange (#1265).
 
-        `POST …/flux`, même corps que `envoyer` : c'est le même échange côté
-        produit, rendu au fil de l'eau. Le banc en garde chaque trame datée, parce
-        que le direct (#1222) ne se voit que là.
+        `POST …/flux`, same body as `send`: on the product side it is the same
+        exchange, returned as it is written. The bench keeps every frame
+        timestamped, because live streaming (#1222) only shows there.
 
-        Le modèle rédige la réponse : la marge du modèle, comme `envoyer`. Trois
-        issues ne rendent aucune réponse, et chacune lève `ErreurAPI` — c'est-à-dire
-        un **empêchement**, jamais un rouge du fil : un refus avant la première
-        trame (statut HTTP), une trame `erreur` (aucune réponse ne viendra — le
-        pendant du 502 de `POST …/messages`), un flux clos sans sa trame `fin`. La
-        quatrième est celle des deux routes : une réponse qu'aucun modèle n'a jugée
-        (`_jugee`, #1529).
+        The model drafts the reply: the model's margin, like `send`. Three
+        outcomes return no reply, and each raises `APIError` — that is, an
+        **impediment**, never a red from the chat: a refusal before the first
+        frame (HTTP status), an `erreur` frame (no reply will come — the
+        counterpart of the 502 of `POST …/messages`), a stream closed without
+        its `fin` frame. The fourth is shared by both routes: a reply no model
+        has judged (`_judged`, #1529).
         """
-        chemin = f"{FIL}/flux"
-        echange = self._transport.flux(
-            chemin,
-            corps={"contenu": contenu, "projet_id": projet_id, "conversation": conversation},
-            delai_s=self._delai_modele_s,
+        path = f"{ORCHESTRATION_CHAT}/flux"
+        exchange = self._transport.stream(
+            path,
+            body={"contenu": content, "projet_id": project_id, "conversation": conversation},
+            timeout_s=self._model_timeout_s,
         )
-        if not echange.ok:
-            raise ErreurAPI(
-                f"POST {chemin} → {echange.statut} : {echange.texte[:400]}",
-                statut=echange.statut,
-                chemin=chemin,
+        if not exchange.ok:
+            raise APIError(
+                f"POST {path} → {exchange.status} : {exchange.text[:400]}",
+                status=exchange.status,
+                path=path,
             )
-        cloture = echange.cloture
-        if cloture is not None and cloture.type == FRAGMENT_CHAT_ERREUR:
-            raise ErreurAPI(
-                f"le fil n'a pas pu répondre (POST {chemin}) : "
-                f"{str(cloture.donnees.get('delta') or '')[:400]}",
-                chemin=chemin,
+        closing = exchange.closing
+        if closing is not None and closing.type == FRAGMENT_CHAT_ERREUR:
+            raise APIError(
+                f"le fil n'a pas pu répondre (POST {path}) : "
+                f"{str(closing.data.get('delta') or '')[:400]}",
+                path=path,
             )
-        if cloture is None or cloture.type != FRAGMENT_CHAT_FIN:
-            vu = cloture.type if cloture is not None else "aucune trame"
-            arret = " (arrêté)" if vu == FRAGMENT_CHAT_INTERROMPU else ""
-            raise ErreurAPI(
-                f"le flux de POST {chemin} s'est clos sans sa trame de fin "
-                f"(dernière : {vu}{arret})",
-                chemin=chemin,
+        if closing is None or closing.type != FRAGMENT_CHAT_FIN:
+            seen = closing.type if closing is not None else "aucune trame"
+            stopped = " (arrêté)" if seen == FRAGMENT_CHAT_INTERROMPU else ""
+            raise APIError(
+                f"le flux de POST {path} s'est clos sans sa trame de fin "
+                f"(dernière : {seen}{stopped})",
+                path=path,
             )
-        _jugee(echange.reponse, chemin=chemin)
-        return echange
+        _judged(exchange.response, path=path)
+        return exchange
 
-    def fil(self, conversation: str) -> list[dict[str, Any]]:
-        """Les messages **persistés** d'une conversation, dans l'ordre d'écriture (#1224).
+    def chat(self, conversation: str) -> list[dict[str, Any]]:
+        """The **persisted** messages of a conversation, in writing order (#1224).
 
-        La seule lecture du banc qui ne suive pas une requête qu'il a faite : le
-        récit de fin d'un run n'est la réponse à rien — personne ne l'a demandé,
-        il paraît quand le run se termine. Le relire dans le fil est donc la
-        seule façon de constater qu'il est là.
+        The only read of the bench that does not follow a request it made: a
+        run's closing recap answers nothing — nobody asked for it, it appears
+        when the run ends. Re-reading it in the chat is therefore the only way
+        to observe that it is there.
         """
-        corps = self._appel("GET", FIL, params={"conversation": conversation})
-        messages: list[dict[str, Any]] = list((corps or {}).get("messages") or [])
+        body = self._call("GET", ORCHESTRATION_CHAT, params={"conversation": conversation})
+        messages: list[dict[str, Any]] = list((body or {}).get("messages") or [])
         return messages
 
-    def recruter(
-        self, *, conversation: str, validee: Mapping[str, Any], approuve: bool = True
+    def recruit(
+        self, *, conversation: str, validated: Mapping[str, Any], approve: bool = True
     ) -> dict[str, Any]:
-        """Valide l'équipe que le fil propose (#1146) et rend la réponse qui suit.
+        """Validate the team the chat proposes (#1146) and return the reply that follows.
 
-        Le modèle rédige ce qui suit la création (#1262) : la marge du modèle, pas
-        le délai ordinaire.
+        The model drafts what follows the creation (#1262): the model's margin,
+        not the ordinary timeout.
         """
-        corps = self._appel(
+        body = self._call(
             "POST",
-            f"{FIL}/recrutement",
-            corps={"approuve": approuve, "conversation": conversation, **dict(validee)},
-            delai_s=self._delai_modele_s,
+            f"{ORCHESTRATION_CHAT}/recrutement",
+            body={"approuve": approve, "conversation": conversation, **dict(validated)},
+            timeout_s=self._model_timeout_s,
         )
-        return _reponse_de(corps, chemin=f"{FIL}/recrutement")
+        return _response_from(body, path=f"{ORCHESTRATION_CHAT}/recrutement")
 
-    def trancher_cadrage(
+    def decide_framing(
         self,
         *,
         conversation: str,
-        projet_id: str,
-        approuve: bool = True,
-        bornes: Mapping[str, Any] | None = None,
+        project_id: str,
+        approve: bool = True,
+        bounds: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Donne l'accord au cadrage proposé, bornes comprises (#990), et rend la réponse.
+        """Approve the proposed framing, bounds included (#990), and return the reply.
 
-        Le run ouvert, le modèle en parle (#1262) : la marge du modèle, pas le délai
-        ordinaire (#1576).
+        Once the run is open, the model talks about it (#1262): the model's
+        margin, not the ordinary timeout (#1576).
         """
-        corps = self._appel(
+        body = self._call(
             "POST",
-            f"{FIL}/cadrage",
-            corps={
-                "approuve": approuve,
-                "projet_id": projet_id,
+            f"{ORCHESTRATION_CHAT}/cadrage",
+            body={
+                "approuve": approve,
+                "projet_id": project_id,
                 "conversation": conversation,
-                **dict(bornes or {}),
+                **dict(bounds or {}),
             },
-            delai_s=self._delai_modele_s,
+            timeout_s=self._model_timeout_s,
         )
-        return _reponse_de(corps, chemin=f"{FIL}/cadrage")
+        return _response_from(body, path=f"{ORCHESTRATION_CHAT}/cadrage")
 
-    def declarer_par_le_fil(self, *, conversation: str, approuve: bool = True) -> dict[str, Any]:
-        """Accepte — ou refuse — le projet que le fil propose (#1294), et rend la réponse.
+    def declare_through_chat(self, *, conversation: str, approve: bool = True) -> dict[str, Any]:
+        """Accept — or refuse — the project the chat proposes (#1294), and return the reply.
 
-        Le modèle rédige ce qui suit la déclaration, et lit un dossier importé
-        (#1158) : la marge du modèle, pas le délai ordinaire.
+        The model drafts what follows the declaration, and reads an imported
+        folder (#1158): the model's margin, not the ordinary timeout.
         """
-        corps = self._appel(
+        body = self._call(
             "POST",
-            f"{FIL}/projet",
-            corps={"approuve": approuve, "conversation": conversation},
-            delai_s=self._delai_modele_s,
+            f"{ORCHESTRATION_CHAT}/projet",
+            body={"approuve": approve, "conversation": conversation},
+            timeout_s=self._model_timeout_s,
         )
-        return _reponse_de(corps, chemin=f"{FIL}/projet")
+        return _response_from(body, path=f"{ORCHESTRATION_CHAT}/projet")
 
-    def repondre_question(
-        self, *, conversation: str, valeur: str, libre: bool = False
+    def answer_question(
+        self, *, conversation: str, value: str, free_form: bool = False
     ) -> dict[str, Any]:
-        """Répond d'un geste à la question d'outillage que le fil porte (#1031, #1147).
+        """Answer in one action the tooling question the chat carries (#1031, #1147).
 
-        `valeur` est une option de la carte, ou — `libre` — une réponse avec ses mots.
-        La suite est comprise par le modèle, puis la première pièce vérifiée par
-        l'exécution (#1161) : la marge du modèle, pas le délai ordinaire.
+        `value` is an option of the card, or — `free_form` — an answer in one's
+        own words. The follow-up is understood by the model, then the first item
+        checked by execution (#1161): the model's margin, not the ordinary
+        timeout.
         """
-        corps = self._appel(
+        body = self._call(
             "POST",
-            f"{FIL}/outillage",
-            corps={"valeur": valeur, "libre": libre, "conversation": conversation},
-            delai_s=self._delai_modele_s,
+            f"{ORCHESTRATION_CHAT}/outillage",
+            body={"valeur": value, "libre": free_form, "conversation": conversation},
+            timeout_s=self._model_timeout_s,
         )
-        return _reponse_de(corps, chemin=f"{FIL}/outillage")
+        return _response_from(body, path=f"{ORCHESTRATION_CHAT}/outillage")
 
-    def trancher_piece(
-        self, *, conversation: str, decision: str, piece: str = ""
-    ) -> dict[str, Any]:
-        """Tranche d'un geste la pièce d'outillage que le fil propose (#1161), et rend la suite.
+    def decide_item(self, *, conversation: str, decision: str, item: str = "") -> dict[str, Any]:
+        """Decide in one action the tooling item the chat proposes (#1161), and return what follows.
 
-        `piece` est l'**empreinte** de la version que la carte montrait, comme l'écran
-        la rend : un double geste tombe sur le `409` au lieu d'écrire la pièce
-        suivante. La réponse porte ce qui a été fait (`piece_ecrite`) et la pièce
-        d'après, **déjà vérifiée par l'exécution**, rédigée par le modèle : la marge du
-        modèle, pas le délai ordinaire.
+        `item` is the **fingerprint** of the version the card showed, as the
+        screen returns it: a double action hits the `409` instead of writing
+        the next item. The reply carries what was done (`piece_ecrite`) and the
+        next item, **already checked by execution**, drafted by the model: the
+        model's margin, not the ordinary timeout.
         """
-        corps = self._appel(
+        body = self._call(
             "POST",
-            f"{FIL}/outillage/piece",
-            corps={"decision": decision, "piece": piece, "conversation": conversation},
-            delai_s=self._delai_modele_s,
+            f"{ORCHESTRATION_CHAT}/outillage/piece",
+            body={"decision": decision, "piece": item, "conversation": conversation},
+            timeout_s=self._model_timeout_s,
         )
-        return _reponse_de(corps, chemin=f"{FIL}/outillage/piece")
+        return _response_from(body, path=f"{ORCHESTRATION_CHAT}/outillage/piece")
 
-    # --- Les runs -------------------------------------------------------
+    # --- Runs -----------------------------------------------------------
 
-    def execution(self, run_id: str, *, projet_id: str) -> dict[str, Any]:
-        """L'état d'un run : statut, cause, coût, trace."""
-        detail: dict[str, Any] = self._appel(
-            "GET", f"/api/executions/{run_id}", params={"projet": projet_id}
+    def run(self, run_id: str, *, project_id: str) -> dict[str, Any]:
+        """The state of a run: status, cause, cost, trace."""
+        detail: dict[str, Any] = self._call(
+            "GET", f"/api/executions/{run_id}", params={"projet": project_id}
         )
         return detail
 
-    def taches(self, run_id: str, *, projet_id: str) -> list[dict[str, Any]]:
-        """Les tâches qu'un run a portées, telles que la carte les montre (#1291).
+    def tasks(self, run_id: str, *, project_id: str) -> list[dict[str, Any]]:
+        """The tasks a run carried, as the card shows them (#1291).
 
-        La source du Kanban d'un run (`GET /api/taches?projet=…&run=…`) : statut,
-        et la checklist de chaque tâche dans l'état où l'écran la rend. C'est la
-        seule lecture qui dise ce qu'un agent a **coché** — le détail du run ne
-        porte que des comptes.
+        The source of a run's Kanban (`GET /api/taches?projet=…&run=…`): status,
+        and each task's checklist in the state the screen renders it. It is the
+        only read that says what an agent **ticked** — the run detail only
+        carries counts.
         """
-        cartes: list[dict[str, Any]] = list(
-            self._appel("GET", "/api/taches", params={"projet": projet_id, "run": run_id}) or []
+        cards: list[dict[str, Any]] = list(
+            self._call("GET", "/api/taches", params={"projet": project_id, "run": run_id}) or []
         )
-        return cartes
+        return cards
 
-    def validations(self, *, projet_id: str) -> list[dict[str, Any]]:
-        """Les demandes d'arbitrage du projet (#48) — celles qui suspendent un run."""
-        demandes: list[dict[str, Any]] = self._appel(
-            "GET", "/api/validations", params={"projet": projet_id}
+    def approvals(self, *, project_id: str) -> list[dict[str, Any]]:
+        """The project's approval requests (#48) — those that suspend a run."""
+        pending_items: list[dict[str, Any]] = self._call(
+            "GET", "/api/validations", params={"projet": project_id}
         )
-        return demandes
+        return pending_items
 
-    def questions(self, *, projet_id: str) -> list[dict[str, Any]]:
-        """Les questions libres que les agents du projet ont posées (#1023), réponses comprises."""
-        posees: list[dict[str, Any]] = list(
-            self._appel("GET", "/api/questions", params={"projet": projet_id}) or []
+    def questions(self, *, project_id: str) -> list[dict[str, Any]]:
+        """The free questions the project's agents asked (#1023), answers included."""
+        asked: list[dict[str, Any]] = list(
+            self._call("GET", "/api/questions", params={"projet": project_id}) or []
         )
-        return posees
+        return asked
 
-    def repondre_a_l_agent(self, question_id: str, reponse: str) -> None:
-        """Répond à la question d'un agent (#1023) — 409 si quelqu'un y a déjà répondu."""
-        self._appel(
+    def answer_agent(self, question_id: str, answer: str) -> None:
+        """Answer an agent's question (#1023) — 409 if someone already answered it."""
+        self._call(
             "POST",
             f"/api/questions/{question_id}/reponse",
-            corps={"reponse": reponse},
-            attendus=(200, 409),
+            body={"reponse": answer},
+            expected=(200, 409),
         )
 
-    def decider(self, tache_id: str, *, approuve: bool = True) -> None:
-        """Tranche un arbitrage en attente — 409 si quelqu'un l'a déjà tranché."""
-        self._appel(
+    def decide(self, task_id: str, *, approve: bool = True) -> None:
+        """Decide a pending approval — 409 if someone already decided it."""
+        self._call(
             "POST",
-            f"/api/validations/{tache_id}/decision",
-            corps={"approuve": approuve, "motif": ""},
-            attendus=(200, 409),
+            f"/api/validations/{task_id}/decision",
+            body={"approuve": approve, "motif": ""},
+            expected=(200, 409),
         )
 
-    def arreter_au_plafond(self, run_id: str) -> None:
-        """Arrête un run suspendu sur son plafond de dépense (#1182) — 409 s'il est déjà tranché."""
-        self._appel(
+    def stop_at_cap(self, run_id: str) -> None:
+        """Stop a run suspended on its spending cap (#1182) — 409 if already decided."""
+        self._call(
             "POST",
             f"/api/executions/{run_id}/plafond",
-            corps={"geste": GESTE_ARRETER},
-            attendus=(200, 409),
+            body={"geste": GESTE_ARRETER},
+            expected=(200, 409),
         )
 
-    def couts(self, projet_id: str) -> dict[str, Any]:
-        """La vue Coûts & analytics **d'un projet** : son grand livre entier (#1512).
+    def costs(self, project_id: str) -> dict[str, Any]:
+        """The Costs & analytics view **of a project**: its whole ledger (#1512).
 
-        La lecture de l'écran Coûts (`GET /api/analytics/couts?projet=…`), et non le
-        coût d'un run : le banc comparatif compte ce que le projet a dépensé, cadrage
-        et planification compris (`orchestration`, #1028). Ce que le grand livre ne
-        voit pas, il ne le voit pas non plus — c'est le compte du produit, pas une
-        mesure à côté.
+        The Costs screen's read (`GET /api/analytics/couts?projet=…`), not the
+        cost of a run: the comparative bench counts what the project spent,
+        framing and planning included (`orchestration`, #1028). What the ledger
+        does not see, the bench does not see either — it is the product's
+        account, not a side measurement.
         """
-        vue: dict[str, Any] = dict(
-            self._appel("GET", "/api/analytics/couts", params={"projet": projet_id}) or {}
+        view: dict[str, Any] = dict(
+            self._call("GET", "/api/analytics/couts", params={"projet": project_id}) or {}
         )
-        return vue
+        return view
 
-    # --- Interrompre et reprendre (#1408) --------------------------------
+    # --- Interrupt and resume (#1408) -----------------------------------
 
-    def executions(self) -> list[dict[str, Any]]:
-        """Les runs que l'API connaît, tous projets confondus — leurs résumés (#185).
+    def runs(self) -> list[dict[str, Any]]:
+        """The runs the API knows, across all projects — their summaries (#185).
 
-        Ce que S12 lit avant d'éteindre Maestro : l'extinction solde **tous** les runs
-        en vol de la stack, et le banc ne solde jamais un run qu'il n'a pas lancé.
+        What S12 reads before shutting Maestro down: shutdown settles **all**
+        in-flight runs of the stack, and the bench never settles a run it did
+        not launch.
         """
-        resumes: list[dict[str, Any]] = list(
-            self._appel("GET", "/api/executions", params={"projet": "tous"}) or []
+        summaries: list[dict[str, Any]] = list(
+            self._call("GET", "/api/executions", params={"projet": "tous"}) or []
         )
-        return resumes
+        return summaries
 
-    def suspendre(self, run_id: str) -> dict[str, Any]:
-        """Met le run en pause (#477), par le bouton de l'écran : son résumé, suspendu."""
-        resume: dict[str, Any] = self._appel("POST", f"/api/executions/{run_id}/pause")
-        return resume
+    def pause(self, run_id: str) -> dict[str, Any]:
+        """Pause the run (#477), through the screen's button: its summary, paused."""
+        summary: dict[str, Any] = self._call("POST", f"/api/executions/{run_id}/pause")
+        return summary
 
-    def reprendre(self, run_id: str) -> dict[str, Any]:
-        """Reprend le run **là où il en était** (#477) — lève sur `409`, s'il n'est pas suspendu."""
-        resume: dict[str, Any] = self._appel("POST", f"/api/executions/{run_id}/reprendre")
-        return resume
+    def resume(self, run_id: str) -> dict[str, Any]:
+        """Resume the run **where it was** (#477) — raises on `409`, if it is not paused."""
+        summary: dict[str, Any] = self._call("POST", f"/api/executions/{run_id}/reprendre")
+        return summary
 
-    def relancer(self, run_id: str) -> dict[str, Any]:
-        """Le « Reprendre » qu'offre l'écran à un run **éteint** (#349, #486) : le résumé rendu.
+    def retry(self, run_id: str) -> dict[str, Any]:
+        """The "Reprendre" the screen offers a **shut-down** run (#349, #486): the returned summary.
 
-        Celui du panneau *Runs qui n'avancent plus*, qui appelle cette route pour un
-        run soldé par l'extinction : le résumé qu'elle rend est celui du run qui
-        continue, quel qu'il soit — le même, ou un neuf qui porte `reprise_de`.
+        The one of the *Runs qui n'avancent plus* panel, which calls this route
+        for a run settled by shutdown: the summary it returns is that of the run
+        that continues, whichever it is — the same one, or a new one carrying
+        `reprise_de`.
         """
-        resume: dict[str, Any] = self._appel(
-            "POST", f"/api/executions/{run_id}/relancer", attendus=(200, 201, 202)
+        summary: dict[str, Any] = self._call(
+            "POST", f"/api/executions/{run_id}/relancer", expected=(200, 201, 202)
         )
-        return resume
+        return summary
 
-    def eteindre(self) -> dict[str, Any]:
-        """**Maestro s'éteint** (#486) : `POST /api/extinction`, ce que poussent ses gestes d'arrêt.
+    def shut_down(self) -> dict[str, Any]:
+        """**Maestro shuts down** (#486): `POST /api/extinction`, what its stop actions trigger.
 
-        La route que `start.sh --stop`, la fermeture de la fenêtre et le lanceur du
-        produit appellent avant de libérer les ports : elle solde les runs en vol, et
-        rend leurs résumés.
+        The route that `start.sh --stop`, closing the window and the product
+        launcher call before freeing the ports: it settles in-flight runs, and
+        returns their summaries.
         """
-        corps: dict[str, Any] = dict(self._appel("POST", "/api/extinction") or {})
-        return corps
+        body: dict[str, Any] = dict(self._call("POST", "/api/extinction") or {})
+        return body
 
 
-def _reponse_de(corps: Any, *, chemin: str) -> dict[str, Any]:
-    """Le message **de l'agent** dans la paire que rendent les routes du fil.
+def _response_from(body: Any, *, path: str) -> dict[str, Any]:
+    """The **agent's** message in the pair the chat routes return.
 
-    Les trois routes rendent `messages: [ce que l'utilisateur a fait, la réponse]`.
-    Le banc lit toujours la seconde moitié : c'est elle qui porte la demande de
-    cadrage, la demande d'équipe et le `run_id`.
+    The routes return `messages: [what the user did, the reply]`. The bench
+    always reads the second half: it carries the framing request, the team
+    request and the `run_id`.
     """
-    messages = (corps or {}).get("messages") or []
+    messages = (body or {}).get("messages") or []
     if len(messages) < 2:
-        raise ErreurAPI(
-            f"réponse inattendue de {chemin} : {len(messages)} message(s) au lieu de 2",
-            chemin=chemin,
+        raise APIError(
+            f"réponse inattendue de {path} : {len(messages)} message(s) au lieu de 2",
+            path=path,
         )
-    reponse: dict[str, Any] = messages[-1]
-    return _jugee(reponse, chemin=chemin)
+    response: dict[str, Any] = messages[-1]
+    return _judged(response, path=path)
 
 
-def _jugee(reponse: dict[str, Any], *, chemin: str) -> dict[str, Any]:
-    """La réponse du fil, si un modèle l'a jugée — `ErreurAPI` sinon (#1529).
+def _judged(response: dict[str, Any], *, path: str) -> dict[str, Any]:
+    """The chat's reply, if a model judged it — `APIError` otherwise (#1529).
 
-    Le fil répond même quand le fournisseur de modèle ne répond plus : sa phrase
-    en dit la cause, et rien n'est proposé. C'est un **empêchement** — le scénario
-    n'a pas atteint son oracle —, et le lire comme la réponse d'un fil qui ne
-    propose rien en faisait un rouge : S9 à S12, au passage `20261011-102534`,
-    sous la limite de session du compte. Le fait se lit dans le champ typé que
-    l'API pose (`MessageChat.empechement`), jamais dans la phrase (docs/44).
+    The chat answers even when the model provider no longer does: its sentence
+    states the cause, and nothing is proposed. This is an **impediment** — the
+    scenario did not reach its oracle —, and reading it as the reply of a chat
+    that proposes nothing would turn it into a red. The fact is read from the
+    typed field the API sets (`MessageChat.empechement`), never from the
+    sentence (docs/44).
     """
-    empechement = str(reponse.get("empechement") or "")
-    if empechement:
-        raise ErreurAPI(
-            f"le fil n'a pu faire juger aucun message (POST {chemin}) : {empechement[:400]}",
-            chemin=chemin,
+    impeded = str(response.get("empechement") or "")
+    if impeded:
+        raise APIError(
+            f"le fil n'a pu faire juger aucun message (POST {path}) : {impeded[:400]}",
+            path=path,
         )
-    return reponse
+    return response
 
 
-def equipe_validee(proposition: Mapping[str, Any]) -> dict[str, Any]:
-    """L'équipe proposée, **rapportée telle quelle** au geste de validation.
+def validated_team(proposal: Mapping[str, Any]) -> dict[str, Any]:
+    """The proposed team, **reported as is** to the validation action.
 
-    La forme de `POST /api/projets/{id}/equipe`, parce que c'est la même création
-    (#1040) : ce qui repart est ce qui a été montré. Le banc ne retouche aucun
-    rôle — il joue un utilisateur qui accepte la proposition, et tout ajustement
-    inventé ici ferait juger autre chose que ce que l'analyse a recommandé.
+    The shape of `POST /api/projets/{id}/equipe`, because it is the same
+    creation (#1040): what goes back is what was shown. The bench touches no
+    role — it plays a user who accepts the proposal, and any adjustment
+    invented here would have something else judged than what the analysis
+    recommended.
     """
     return {
-        "proposition_id": proposition.get("id", ""),
+        "proposition_id": proposal.get("id", ""),
         "roles": [
             {
                 "nom": role["nom"],
@@ -952,200 +946,202 @@ def equipe_validee(proposition: Mapping[str, Any]) -> dict[str, Any]:
                     for s in role["skills"]
                 ],
                 "politique": role["politique"],
-                # Le navigateur de Maestro (#1532), tel que la proposition l'a donné :
-                # l'omettre ferait valider une équipe privée de l'outil qu'on lui a montré.
+                # Maestro's browser (#1532), as the proposal gave it: omitting it
+                # would validate a team deprived of the tool it was shown.
                 "navigateur": bool(role.get("navigateur", False)),
             }
-            for role in proposition.get("roles") or []
+            for role in proposal.get("roles") or []
         ],
     }
 
 
-def cle_demande(demande: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
-    """L'identité d'une demande de validation aux yeux du banc — tâche, acte, espèce et
+def pending_item_key(pending_item: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
+    """The identity of an approval request in the bench's eyes — task, act, kind and
     instant (#1198, #1434).
 
-    Le pendant de `maestro.deliberation.cle_acte` de ce côté-ci de l'API : la
-    tâche situe la demande, l'acte la distingue de la suivante. Les arguments
-    sont sérialisés **clés triées**, pour que deux lectures du même acte donnent
-    la même clé quel que soit l'ordre rendu par le JSON.
+    The counterpart of `maestro.deliberation.cle_acte` on this side of the API:
+    the task locates the request, the act tells it from the next one. Arguments
+    are serialized with **sorted keys**, so that two reads of the same act give
+    the same key whatever order the JSON returns.
 
-    ⚠ **Une demande sans acte n'est pas seule de son espèce sur sa tâche** (#1434).
-    Validation de tâche et accord d'écriture (#706) se réduisaient tous deux à
-    `(tache, "", "")` : le 2026-10-05, S12 a vu l'accord de fusion de
-    `initialiser-projet` arriver après une validation déjà approuvée sur la même
-    tâche, le banc l'a prise pour celle-ci et ne l'a jamais tranchée — 23 minutes
-    de run suspendu, jusqu'au geste d'une personne. Le `titre` distingue donc
-    l'**espèce** (celui de la tâche, ou « Écrire dans le projet … au fil de ce
-    run »), et l'`horodatage` — celui de la publication, que seule la décision
-    réécrit, quand la demande a déjà quitté l'attente — l'**instance** : une
-    demande reposée, par un run repris par exemple, est une nouvelle demande.
+    ⚠ **A request without an act is not alone of its kind on its task** (#1434).
+    A task validation and a write approval (#706) both carry no act on the same
+    task, and a bench that confused them would leave the second one undecided,
+    the run suspended until a person acts. The `titre` therefore tells the
+    **kind** apart (the task's, or « Écrire dans le projet … au fil de ce
+    run »), and the `horodatage` — the publication's, which only the decision
+    rewrites, once the request has left the pending state — the **instance**:
+    a request posted again, by a resumed run for instance, is a new request.
 
-    Une même demande relue reste une seule clé, ce pour quoi le banc retient ce
-    qu'il a tranché : rien de ce qui la compose ne bouge tant qu'elle attend.
-    L'horodatage est à la seconde : deux demandes de même espèce sur la même
-    tâche publiées dans la même seconde se confondraient, ce qu'aucun produit ne
-    fait — une tâche travaille entre deux demandes.
+    The same request read again stays a single key, which is why the bench
+    remembers what it decided: nothing it is made of moves while it waits. The
+    timestamp is to the second: two requests of the same kind on the same task
+    published within the same second would be confused, which no product
+    does — a task works between two requests.
     """
-    arguments = demande.get("arguments")
+    arguments = pending_item.get("arguments")
     return (
-        str(demande.get("tache_id") or ""),
-        str(demande.get("outil") or ""),
+        str(pending_item.get("tache_id") or ""),
+        str(pending_item.get("outil") or ""),
         json.dumps(arguments, sort_keys=True, ensure_ascii=False) if arguments else "",
-        str(demande.get("titre") or ""),
-        str(demande.get("horodatage") or ""),
+        str(pending_item.get("titre") or ""),
+        str(pending_item.get("horodatage") or ""),
     )
 
 
-def attendre_le_run(  # noqa: C901
-    client: ClientAPI,
+def wait_for_run(  # noqa: C901
+    client: APIClient,
     run_id: str,
     *,
-    projet_id: str,
-    delai_s: float,
+    project_id: str,
+    timeout_s: float,
     note: Callable[[str, str], None],
-    horloge: Callable[[], float] = time.monotonic,
-    dormir: Callable[[float], None] = time.sleep,
-    intervalle_s: float = INTERVALLE_SUIVI_S,
-    arbitrages: list[str] | None = None,
-    approuve: bool | None = True,
-    demandes: list[dict[str, Any]] | None = None,
-    arret: Callable[[Mapping[str, Any]], bool] | None = None,
-    repondre: Callable[[Mapping[str, Any]], str] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    interval_s: float = POLL_INTERVAL_S,
+    approvals: list[str] | None = None,
+    approve: bool | None = True,
+    pending_items: list[dict[str, Any]] | None = None,
+    stop: Callable[[Mapping[str, Any]], bool] | None = None,
+    answer: Callable[[Mapping[str, Any]], str] | None = None,
 ) -> dict[str, Any]:
-    """Suit un run jusqu'à son issue et rend son détail — arbitrages tranchés au passage.
+    """Follow a run until its outcome and return its detail — approvals decided along the way.
 
-    Le banc **approuve** les arbitrages d'action sensible (#571) de *son* run, et
-    de lui seul (`run_id` porté par la demande depuis #570). Ce n'est pas une
-    liberté prise : le projet est jetable, il vient d'être déclaré par le banc, et
-    le geste attendu d'un utilisateur qui a demandé « vide ce dossier » est
-    exactement celui-là. Ne pas le poser laisserait tous les scénarios d'action
-    expirer sur une attente — ce qui dirait « le produit ne sait pas agir » là où
-    il attend simplement qu'on lui réponde. Chaque approbation est **notée** au
-    déroulé : le rapport dit ce que le banc a tranché.
+    The bench **approves** the sensitive-action approvals (#571) of *its* run,
+    and of it alone (`run_id` carried by the request, #570). This is not a
+    liberty taken: the project is disposable, the bench just declared it, and
+    the action expected from a user who asked "empty this folder" is exactly
+    that one. Not taking it would let every action scenario expire on a wait —
+    which would say "the product cannot act" where it is simply waiting for an
+    answer. Each approval is **noted** in the log: the report says what the
+    bench decided.
 
-    ⚠ **Ce qui est tranché s'identifie par l'acte, jamais par la tâche** (#1198).
-    La file des validations s'indexe par tâche et l'assume (une demande y
-    remplace la précédente, `maestro.controltower.state`), si bien qu'un banc qui
-    retiendrait le `tache_id` ne répondrait qu'à la **première** demande d'une
-    tâche : les suivantes resteraient devant lui sans qu'il les voie, et
-    expireraient à la borne d'arbitrage. Mesuré le 2026-09-22 sur S1 — cinq
-    demandes, une seule approuvée, run rouge. L'identité retenue est donc celle
-    que le moteur utilise pour ses propres décisions (`maestro.deliberation`) :
-    la tâche **et** l'acte. Deux appels au même acte ne reviennent de toute façon
-    pas ici, le moteur leur servant la décision qu'il a gardée. Une demande sans
-    acte s'y reconnaît à son titre et à son instant (#1434, `cle_demande`) : sur
-    une même tâche, la validation et l'accord d'écriture sont deux demandes.
+    ⚠ **What is decided is identified by the act, never by the task** (#1198).
+    The approvals queue is indexed by task and owns it (a request replaces the
+    previous one, `maestro.controltower.state`), so a bench that remembered the
+    `tache_id` would only answer the **first** request of a task: the next ones
+    would stay in front of it unseen, and expire at the approval bound. The
+    identity kept is therefore the one the engine uses for its own decisions
+    (`maestro.deliberation`): the task **and** the act. Two calls to the same
+    act do not come back here anyway, the engine serving them the decision it
+    kept. A request without an act is recognized by its title and its instant
+    (#1434, `pending_item_key`): on the same task, the validation and the write
+    approval are two requests.
 
-    `arbitrages` (#1226) reçoit l'**outil** de chaque demande tranchée, dans
-    l'ordre. Ce n'est pas une commodité de trace : un scénario dont l'oracle est
-    « personne n'a eu à trancher une commande » a besoin de compter ce que le banc
-    a tranché à la place de la personne, et le déroulé, lui, se lit mais ne se
-    compte pas. Une demande sans outil — validation de tâche, accord d'écriture —
-    y entre sous une chaîne vide : ce n'est pas une validation de commande, et la
-    taire ferait perdre le total.
+    `approvals` (#1226) receives the **tool** of each decided request, in
+    order. This is not a tracing convenience: a scenario whose oracle is
+    "nobody had to decide a command" needs to count what the bench decided in
+    the person's place, and the log can be read but not counted. A request
+    without a tool — task validation, write approval — enters it as an empty
+    string: it is not a command approval, and leaving it out would lose the
+    total.
 
-    `approuve=False` (#1324) fait jouer au banc **la personne qui refuse** : mesurer
-    qu'un acte hors du projet revient à quelqu'un passe par là, et le seul geste qui
-    garantisse que le banc ne modifie pas le poste est de ne rien accorder. Le
-    refus suit les mêmes règles que l'accord — son run seul, chaque acte une
-    fois — et `demandes` reçoit une copie de chaque demande tranchée, telle que
-    l'API l'a servie : la file des validations s'indexe par tâche, donc une
-    demande refusée peut y être **remplacée** par la suivante, et l'oracle qui
-    doit dire « une demande est née » ne la retrouverait plus après coup.
-    `approuve=None` (#1569) fait jouer la personne qui **laisse attendre** : rien
-    n'est tranché, et le run reste suspendu jusqu'à ce qu'un geste vienne, ou que
-    sa borne d'arbitrage l'expire — l'exercice qui veut voir ce que le produit en fait.
+    `approve=False` (#1324) makes the bench play **the person who refuses**:
+    measuring that an act outside the project comes back to someone goes
+    through there, and the only action that guarantees the bench does not
+    modify the workstation is to grant nothing. Refusal follows the same rules
+    as approval — its own run only, each act once — and `pending_items`
+    receives a copy of each decided request, as the API served it: the
+    approvals queue is indexed by task, so a refused request can be
+    **replaced** there by the next one, and the oracle that must say "a request
+    was born" would no longer find it afterwards. `approve=None` (#1569) plays
+    the person who **lets it wait**: nothing is decided, and the run stays
+    suspended until an action comes, or until its approval bound expires it —
+    the exercise that wants to see what the product does with it.
 
-    `arret` (#1408) rend la main **avant** l'issue, au premier détail lu qui le
-    satisfait : S12 suit son run jusqu'au moment de l'interrompre, et pas au-delà.
-    Un run soldé avant ce moment est rendu comme d'habitude — c'est à l'appelant de
-    constater que le moment n'est jamais venu.
+    `stop` (#1408) hands control back **before** the outcome, at the first
+    detail read that satisfies it: S12 follows its run up to the moment of
+    interrupting it, and no further. A run settled before that moment is
+    returned as usual — it is up to the caller to observe that the moment never
+    came.
 
-    `repondre` (#1513) fait répondre le banc aux **questions libres** que les agents
-    du run posent à la personne (#1023), à chaque relevé : la question telle que
-    l'API la sert → le texte de la réponse. Sans lui, personne ne répond, et l'agent
-    poursuit sur l'hypothèse qu'il a annoncée — le régime des scénarios. Une question
-    ne suspend pas le run : elle se lit à chaque relevé, quel que soit son statut.
+    `answer` (#1513) makes the bench answer the **free questions** that the
+    run's agents ask the person (#1023), at every read: the question as the API
+    serves it → the text of the answer. Without it, nobody answers, and the
+    agent carries on with the assumption it announced — the scenarios' regime.
+    A question does not suspend the run: it is read at every read, whatever its
+    status.
 
-    À l'expiration du délai, le dernier état lu est rendu tel quel : c'est à
-    l'oracle de juger qu'un run encore en vol n'est pas un run abouti.
+    When the timeout expires, the last state read is returned as is: it is up
+    to the oracle to judge that a run still in flight is not a completed run.
     """
-    limite = horloge() + delai_s
-    tranchees: set[tuple[str, str, str, str, str]] = set()
-    detail = client.execution(run_id, projet_id=projet_id)
+    deadline = clock() + timeout_s
+    decided: set[tuple[str, str, str, str, str]] = set()
+    detail = client.run(run_id, project_id=project_id)
     while True:
-        statut = str(detail.get("statut") or "")
-        if statut in STATUTS_EXECUTION_TERMINAUX:
+        status = str(detail.get("statut") or "")
+        if status in STATUTS_EXECUTION_TERMINAUX:
             return detail
-        if arret is not None and arret(detail):
+        if stop is not None and stop(detail):
             return detail
-        if repondre is not None:
-            repondre_aux_agents(client, run_id, projet_id, repondre, note)
-        if statut == EXECUTION_EN_ATTENTE_ARBITRAGE and approuve is not None:
-            for demande in client.validations(projet_id=projet_id):
+        if answer is not None:
+            answer_agents(client, run_id, project_id, answer, note)
+        if status == EXECUTION_EN_ATTENTE_ARBITRAGE and approve is not None:
+            for pending_item in client.approvals(project_id=project_id):
                 if (
-                    str(demande.get("run_id") or "") == run_id
-                    and str(demande.get("statut") or "") == VALIDATION_EN_ATTENTE
-                    and cle_demande(demande) not in tranchees
+                    str(pending_item.get("run_id") or "") == run_id
+                    and str(pending_item.get("statut") or "") == VALIDATION_EN_ATTENTE
+                    and pending_item_key(pending_item) not in decided
                 ):
-                    tache = str(demande["tache_id"])
-                    tranchees.add(cle_demande(demande))
-                    client.decider(tache, approuve=approuve)
-                    if arbitrages is not None:
-                        arbitrages.append(str(demande.get("outil") or ""))
-                    if demandes is not None:
-                        demandes.append(dict(demande))
-                    # L'acte tranché, pas seulement sa tâche (#1365) : le banc tient
-                    # la place de la personne, et ce qu'il a accordé doit se relire —
-                    # y compris d'un passage tué, dont seul le déroulé affiché reste.
-                    acte = acte_trace(str(demande.get("outil") or ""), demande.get("arguments"))
+                    task = str(pending_item["tache_id"])
+                    decided.add(pending_item_key(pending_item))
+                    client.decide(task, approve=approve)
+                    if approvals is not None:
+                        approvals.append(str(pending_item.get("outil") or ""))
+                    if pending_items is not None:
+                        pending_items.append(dict(pending_item))
+                    # The decided act, not only its task (#1365): the bench stands in
+                    # for the person, and what it granted must be readable again —
+                    # including from a killed trial, of which only the printed log remains.
+                    act = acte_trace(
+                        str(pending_item.get("outil") or ""), pending_item.get("arguments")
+                    )
                     note(
-                        "arbitrage approuvé" if approuve else "arbitrage refusé",
+                        "arbitrage approuvé" if approve else "arbitrage refusé",
                         " — ".join(
-                            morceau
-                            for morceau in (
-                                tache,
-                                str(demande.get("titre") or demande.get("outil") or ""),
-                                acte,
+                            part
+                            for part in (
+                                task,
+                                str(pending_item.get("titre") or pending_item.get("outil") or ""),
+                                act,
                             )
-                            if morceau
+                            if part
                         ),
                     )
-        if statut == EXECUTION_EN_ATTENTE_PLAFOND:
-            # Au plafond de dépense (#1182), le banc joue la personne qui
-            # **arrête** : un plafond posé par un scénario est une borne voulue
-            # (S4 la pose pour provoquer un échec), et le relever dépenserait du
-            # vrai modèle que personne n'a accordé. C'est l'issue d'avant ce lot
-            # — le run se solde sur ce qui est fait —, désormais **décidée**, et
-            # notée au déroulé comme un arbitrage.
-            client.arreter_au_plafond(run_id)
+        if status == EXECUTION_EN_ATTENTE_PLAFOND:
+            # At the spending cap (#1182), the bench plays the person who
+            # **stops**: a cap set by a scenario is an intended bound (S4 sets
+            # it to provoke a failure), and raising it would spend real model
+            # budget nobody granted. The run settles on what is done, and the
+            # decision is noted in the log like an approval.
+            client.stop_at_cap(run_id)
             note("plafond de dépense atteint", "run arrêté par le banc")
-        if horloge() >= limite:
+        if clock() >= deadline:
             return detail
-        dormir(intervalle_s)
-        detail = client.execution(run_id, projet_id=projet_id)
+        sleep(interval_s)
+        detail = client.run(run_id, project_id=project_id)
 
 
-def repondre_aux_agents(
-    client: ClientAPI,
+def answer_agents(
+    client: APIClient,
     run_id: str,
-    projet_id: str,
-    repondre: Callable[[Mapping[str, Any]], str],
+    project_id: str,
+    answer: Callable[[Mapping[str, Any]], str],
     note: Callable[[str, str], None],
 ) -> None:
-    """Répond aux questions en attente que les agents de `run_id` ont posées (#1513).
+    """Answer the pending questions that the agents of `run_id` asked (#1513).
 
-    Une question ne revient pas deux fois : une fois répondue, l'API la sert
-    `repondue`, et c'est son statut qui la retire du compte — le banc ne retient rien.
+    A question does not come back twice: once answered, the API serves it
+    `repondue`, and its status removes it from the count — the bench remembers
+    nothing.
     """
-    for question in client.questions(projet_id=projet_id):
+    for question in client.questions(project_id=project_id):
         if (
             str(question.get("run_id") or "") != run_id
             or str(question.get("statut") or "") != QUESTION_EN_ATTENTE
         ):
             continue
-        client.repondre_a_l_agent(str(question.get("question_id") or ""), repondre(question))
+        client.answer_agent(str(question.get("question_id") or ""), answer(question))
         note(
             "question d'un agent, répondue par la personne",
             f"{question.get('agent') or '—'} ({question.get('tache_id') or '—'}) : "

@@ -59,7 +59,7 @@ déclarations du banc, racines parties avec leur passage, gardaient `~/maestro-s
 `DELETE /api/projets`), jamais en effaçant son fichier, et son identifiant la désigne. Disparue
 veut dire **à coup sûr** (`racine_disparue`) : un lecteur débranché, un partage qui ne répond
 pas, un accès refusé laissent la racine protéger comme si elle était là. La rétention de
-l'atelier oublie d'elle-même celles de ses passages partis (`maestro.scenarios.projets.retenir`).
+l'atelier oublie d'elle-même celles de ses passages partis (`maestro.scenarios.projects.retain`).
 
 **Pourquoi un « oui » lu par la commande, et non une option.** La purge est destructive et
 porte sur ce que personne n'a déclaré : la seule autorité est la personne qui regarde la
@@ -126,7 +126,7 @@ from maestro.sandbox.ramassage import (
     raison_de_garder,
     seuil_du_poste,
 )
-from maestro.scenarios.projets import ANCIEN_NOM_ATELIER
+from maestro.scenarios.projects import LEGACY_WORKSHOP_NAME
 
 #: Le nom sous lequel ce module s'invoque (`python -m …`) — dérivé, jamais écrit.
 MODULE = __spec__.name if __spec__ is not None else __name__
@@ -591,8 +591,8 @@ def _hors_racine(
     """Les `~/maestro-*` du profil, et les `maestro-*` des anciennes adresses du temporaire."""
     entrees = []
     anciens_ateliers = {
-        ANCIEN_NOM_ATELIER: (
-            "ancien atelier des passages — sa rétention le reprend (maestro.scenarios.projets)"
+        LEGACY_WORKSHOP_NAME: (
+            "ancien atelier des passages — sa rétention le reprend (maestro.scenarios.projects)"
         ),
         ANCIEN_ATELIER_RELECTURE: (
             "ancien atelier de la relecture — scripts/design/relecture-visuelle.sh le reprend"

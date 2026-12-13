@@ -1244,7 +1244,7 @@ la raison.
 
 **③ Le banc éteint pendant qu'une tâche écrit.** Le passage du §12.9 rougissait sur « rien de
 sauvé » ; relu, sa tâche coupée tournait depuis huit secondes et n'avait rien écrit. S12 attend
-désormais qu'une tâche en vol ait laissé du travail dans son espace (`en_cours_d_ecriture`, ou des
+désormais qu'une tâche en vol ait laissé du travail dans son espace (`being_written`, ou des
 commits sur sa branche) avant la pause, relève ce qu'elle avait écrit sans le commiter au moment
 d'éteindre, et juge qu'il ne reste **rien** hors de la branche après l'extinction — puis que ce
 travail est dans le projet livré.

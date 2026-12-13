@@ -1090,3 +1090,136 @@ def test_a_rejected_root_keeps_its_reason_code(path: str, reason: str) -> None:
     with pytest.raises(RootRejected) as rejection:
         validate_root(path)
     assert rejection.value.reason == reason
+
+
+# --- maestro.scenarios foundations (#1653) -------------------------------------------------
+
+
+def test_scenario_reports_keep_their_json_keys() -> None:
+    """A trial report is read back by `/milestone-bilan` and by the bench state."""
+    from maestro.scenarios.report import Report, ScenarioResult, Step
+
+    step = Step(label="semé", detail="deux projets")
+    assert step.to_dict() == {"libelle": "semé", "detail": "deux projets"}
+    result = ScenarioResult(
+        identifier="s1",
+        title="Un scénario",
+        verdict="vert",
+        reason="tenu",
+        duration_s=1.0,
+        steps=(step,),
+        approvals=("Bash",),
+    )
+    assert set(result.to_dict()) == {
+        "id",
+        "titre",
+        "verdict",
+        "motif",
+        "duree_s",
+        "run_id",
+        "projet_id",
+        "racine",
+        "cout_usd",
+        "rejoue",
+        "empechement",
+        "arbitrages",
+        "validations_de_commande",
+        "etapes",
+    }
+    assert set(Report(timestamp="20261213-100000", results=(result,)).to_dict()) == {
+        "horodatage",
+        "vert",
+        "cout_usd",
+        "duree_s",
+        "scenarios",
+    }
+
+
+def test_bench_verdicts_judge_markers_and_coverage_states_keep_their_values() -> None:
+    """Verdicts are recorded; markers and states are what the model writes and reports read."""
+    from maestro.scenarios import criteria_coverage, judge, report
+
+    assert (report.VERDICT_GREEN, report.VERDICT_RED) == ("vert", "rouge")
+    assert (judge.VERDICT_MARKER, judge.WHY_MARKER) == ("VERDICT:", "POURQUOI:")
+    assert (judge.VERDICT_YES, judge.VERDICT_NO) == ("oui", "non")
+    assert (criteria_coverage.MET, criteria_coverage.MISSED, criteria_coverage.UNJUDGED) == (
+        "tenu",
+        "manqué",
+        "non jugé",
+    )
+    coverage = criteria_coverage.coverage_from("1. tenu — vu", ["un critère"])
+    assert set(coverage.to_dict()) == {
+        "tenus",
+        "juges",
+        "criteres",
+        "cout_usd",
+        "motif",
+        "verdicts",
+    }
+    assert set(coverage.verdicts[0].to_dict()) == {"cle", "critere", "etat", "piece"}
+
+
+def test_the_bench_state_keeps_its_files_keys_codes_and_options(tmp_path: Path) -> None:
+    """`start.sh --etat-banc` calls these options and reads these codes; states hold these keys."""
+    from maestro.scenarios import bench_state
+
+    assert (
+        bench_state.STATE_DIR,
+        bench_state.META_FILE,
+        bench_state.JOURNAL_FILE,
+        bench_state.REPOSITORIES_DIR,
+        bench_state.FORMAT_VERSION,
+    ) == ("_etat", "etat.json", "journal.jsonl", "depots", 1)
+    assert bench_state.ACTIONS == ("--verifier", "--rouvrir", "--vider", "--decrire")
+    assert bench_state.CHECK_MODES == ("--neuf",)
+    assert (
+        bench_state.CODE_DONE,
+        bench_state.CODE_REDIS_UNREACHABLE,
+        bench_state.CODE_USAGE,
+        bench_state.CODE_REFUSED,
+        bench_state.CODE_NO_STATE,
+    ) == (0, 1, 2, 3, 4)
+    (tmp_path / "etat.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "passage": "20261213-100000",
+                "sauve_le": "2026-12-13T10:00:00",
+                "espace": "commun",
+                "evenements": 3,
+                "projets": 1,
+                "scenarios": [{"id": "s1", "verdict": "vert"}],
+                "duree_s": 2.5,
+                "cout_usd": 0.1,
+            }
+        ),
+        encoding="utf-8",
+    )
+    snapshot = bench_state.Snapshot.read(tmp_path)
+    assert snapshot is not None
+    assert (snapshot.trial, snapshot.namespace, snapshot.events, snapshot.projects) == (
+        "20261213-100000",
+        "commun",
+        3,
+        1,
+    )
+    assert snapshot.scenarios == (("s1", "vert"),)
+
+
+def test_the_workshop_and_the_api_restart_keep_their_variables_names_and_options() -> None:
+    """Variables, folder names and the snapshot commit are written on the workstation."""
+    from maestro.scenarios import projects, restart
+
+    assert projects.WORKSHOP_VARIABLE == "MAESTRO_SCENARIOS_ATELIER"
+    assert projects.KEPT_TRIALS_VARIABLE == "MAESTRO_SCENARIOS_PASSAGES_GARDES"
+    assert (projects.WORKSHOP_NAME, projects.LEGACY_WORKSHOP_NAME) == (
+        "scenarios",
+        "maestro-scenarios",
+    )
+    assert projects.SNAPSHOT_MESSAGE == "instantané du dossier livré, pris par le banc"
+    assert "user.email=banc@maestro.invalid" in projects.SNAPSHOT_IDENTITY
+    assert (restart.API_MODULE, restart.BENCH_OPTION, restart.CUT_ACTION) == (
+        "maestro.controltower.cli",
+        "--etat-banc",
+        "--couper-api",
+    )

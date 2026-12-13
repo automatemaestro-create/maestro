@@ -50,7 +50,7 @@ from maestro.projects.settings import default_directory
 from maestro.sandbox import espace_de_travail, isolated_workspace
 from maestro.sandbox.ramassage import pid_dans
 from maestro.sandbox.verification import copie_de_verification, dossier_de_sonde
-from maestro.scenarios.projets import racine_atelier
+from maestro.scenarios.projects import workshop_root
 
 RACINE_DEPOT = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git")
@@ -334,7 +334,7 @@ def test_les_ateliers_du_banc_et_de_la_relecture_vivent_sous_la_racine_de_letat(
 ) -> None:
     """#1457 : plus à la racine du profil, et toujours des racines de projet admises."""
     assert racine_ateliers() == racine_etat() / "ateliers"
-    banc = racine_atelier({})
+    banc = workshop_root({})
     assert banc == racine_ateliers() / "scenarios"
     projet = banc / "20261009-101010" / "s1-vider"
     assert validate_root(projet, create=True) == projet.resolve()

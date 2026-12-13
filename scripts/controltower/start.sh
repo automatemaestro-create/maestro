@@ -66,7 +66,7 @@
 # de données à part (`<espace>.banc`, `.maestro/banc/`) : ni les données de la copie
 # ni celles du poste ne sont touchées. Un état neuf se fait en jouant un exercice
 # neuf sur `--etat-neuf`, jamais un parcours figé (#1568). Le détail est dans
-# `maestro/scenarios/etat.py`.
+# `maestro/scenarios/bench_state.py`.
 #
 # UNE STACK NEUVE ET UNE VRAIE PANNE (#1165). Deux gestes pour regarder le produit
 # ailleurs que dans son état peuplé, sans rien fabriquer — c'est ce que la relecture
@@ -306,7 +306,7 @@ decrire_processus() {
 #
 # Un pid seul ne suffit pas, il se recycle (#456) : le témoin d'IDENTITÉ est la ligne de commande
 # de l'API sur CE port — celle que ce script lance, et celle de l'API qu'un passage rallume
-# (`maestro/scenarios/redemarrage.py`). Illisible, elle fait s'abstenir.
+# (`maestro/scenarios/restart.py`). Illisible, elle fait s'abstenir.
 temoin_de_l_api() {
   TEMOIN_API_PID=""
   TEMOIN_API_LU=""
@@ -987,7 +987,7 @@ fi
 # qu'aucun scénario n'imite. Rien à couper n'est pas une erreur : la panne est déjà là.
 #
 # L'API se retrouve comme à l'arrêt, par son témoin d'abord (#1579) : c'est par ce geste qu'un
-# passage la coupe avant de la rallumer (`maestro.scenarios.redemarrage`), et une API qui répond
+# passage la coupe avant de la rallumer (`maestro.scenarios.restart`), et une API qui répond
 # encore n'est pas une panne — on le dit, et le code de sortie le porte.
 if [ "$MODE" = "couper-api" ]; then
   liberer_port "$PORT_API" "API" "panne"
@@ -1122,7 +1122,7 @@ export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
 # demande, et Python résout. C'est pourquoi les lignes de démarrage ci-dessous
 # ne nomment plus le support — l'annonce du préflight en est la source unique.
 #
-# Sur l'état du banc, le préflight est celui de `maestro.scenarios.etat` : le même
+# Sur l'état du banc, le préflight est celui de `maestro.scenarios.bench_state` : le même
 # ping et la même annonce (celle du banc), plus ce qu'il faut pour le rouvrir —
 # rien en vol sur le banc, et un exercice sauvé dont il DIT L'ÂGE. Son code dit
 # pourquoi il refuse (3 : quelque chose vit sur le banc ; 4 : aucun état à rouvrir).
@@ -1132,9 +1132,9 @@ if [ "$MODE" = "demarrer" ]; then
   if [ "$DONNEES" = "banc" ] || [ "$DONNEES" = "neuf" ]; then
     code_banc=0
     if [ "$DONNEES" = "neuf" ]; then
-      (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.etat --verifier --neuf) || code_banc=$?
+      (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.bench_state --verifier --neuf) || code_banc=$?
     else
-      (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.etat --verifier) || code_banc=$?
+      (cd "$RACINE" && "$PYTHON" -m maestro.scenarios.bench_state --verifier) || code_banc=$?
     fi
     if [ "$code_banc" != 0 ]; then
       echo >&2
@@ -1242,7 +1242,7 @@ if [ "$DONNEES" = "banc" ] || [ "$DONNEES" = "neuf" ]; then
     geste_banc="--rouvrir"
   fi
   code_banc=0
-  "$PYTHON" -m maestro.scenarios.etat "$geste_banc" || code_banc=$?
+  "$PYTHON" -m maestro.scenarios.bench_state "$geste_banc" || code_banc=$?
   if [ "$code_banc" != 0 ]; then
     echo "État du banc non préparé (code $code_banc) — la Control Tower n'est pas démarrée." >&2
     exit "$code_banc"

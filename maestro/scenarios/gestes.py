@@ -39,16 +39,16 @@ from maestro.outillage.questionnaire import PROPOSITION_RETENUE
 from maestro.outillage.verification import Delais
 from maestro.sandbox import verification as execution
 from maestro.scenarios.api import (
-    DELAI_RUN_S,
-    ClientAPI,
-    ErreurAPI,
-    attendre_le_run,
-    equipe_validee,
+    RUN_TIMEOUT_S,
+    APIClient,
+    APIError,
+    validated_team,
+    wait_for_run,
 )
-from maestro.scenarios.juge import Juge
-from maestro.scenarios.modele import Issue, Journal, empeche, rouge
-from maestro.scenarios.projets import Atelier
-from maestro.scenarios.redemarrage import redemarrer_l_api
+from maestro.scenarios.judge import Judge
+from maestro.scenarios.projects import Workshop
+from maestro.scenarios.report import Journal, Outcome, impeded, red
+from maestro.scenarios.restart import restart_api
 
 #: Ce qu'on laisse au récit de fin pour paraître dans le fil, et l'intervalle
 #: entre deux lectures (#1224). Le récit part **après** que le run est soldé — sa
@@ -111,7 +111,7 @@ GESTES_OUTILLAGE = 20
 
 #: Ce que la personne répond à une question d'outillage qui ne recommande rien : elle
 #: n'a pas d'avis. Une question qui en recommande un reçoit **sa** recommandation,
-#: comme l'équipe proposée est reprise telle quelle (`equipe_validee`) : un banc qui
+#: comme l'équipe proposée est reprise telle quelle (`validated_team`) : un banc qui
 #: choisirait à la place du produit jugerait autre chose que ce qu'il propose.
 REPONSE_OUTILLAGE = (
     "Je n'ai pas d'avis là-dessus : choisissez ce qui convient le mieux à ce projet."
@@ -137,14 +137,14 @@ class Contexte:
 
     `redemarrer` et `sonder_page` (#1408) sont les deux gestes qui touchent au monde
     hors de l'API : couper puis rallumer l'API qui sert le banc
-    (`maestro.scenarios.redemarrage`), et demander une page au livrable servi.
+    (`maestro.scenarios.restart`), et demander une page au livrable servi.
     """
 
-    client: ClientAPI
-    atelier: Atelier
-    juge: Juge
+    client: APIClient
+    atelier: Workshop
+    juge: Judge
     journal: Journal = field(default_factory=Journal)
-    delai_run_s: float = DELAI_RUN_S
+    delai_run_s: float = RUN_TIMEOUT_S
     horloge: Callable[[], float] = time.monotonic
     dormir: Callable[[float], None] = time.sleep
     redemarrer: Callable[[], str] | None = None
@@ -165,8 +165,8 @@ class Contexte:
         """
         if self.redemarrer is not None:
             return self.redemarrer()
-        journal = self.atelier.racine / DOSSIER_API / f"api-{datetime.now():%H%M%S}.log"
-        return redemarrer_l_api(self.client, journal=journal)
+        journal = self.atelier.root / DOSSIER_API / f"api-{datetime.now():%H%M%S}.log"
+        return restart_api(self.client, log=journal)
 
     def sonder_la_page(self, url: str) -> int | None:
         """Le statut HTTP d'une page du livrable servi — la vraie requête, sauf injection."""
@@ -203,7 +203,7 @@ def jouer_commande(commande: str, dossier: Path, delai_s: float) -> execution.Ex
 
 def declarer(ctx: Contexte, nom: str, racine: Path, *, origine: str) -> str:
     """Déclare le projet jetable du passage et le retient dans le contexte."""
-    projet_id = ctx.client.declarer_projet(nom, str(racine), origine=origine)
+    projet_id = ctx.client.declare_project(nom, str(racine), origin=origine)
     ctx.projet_id, ctx.racine = projet_id, racine
     ctx.note("projet déclaré", f"{projet_id} — {racine}")
     return projet_id
@@ -214,12 +214,12 @@ def doter_d_une_equipe(ctx: Contexte, projet_id: str) -> int:
 
     Par la route d'équipe du projet (#1039 puis #1040), et non par le fil : ce qu'on
     mesure commence après. L'équipe proposée est reprise **telle
-    quelle** (`equipe_validee`), parce qu'un utilisateur qui découvre le produit
+    quelle** (`validated_team`), parce qu'un utilisateur qui découvre le produit
     accepte ce qu'on lui montre.
     """
-    proposition = ctx.client.proposition_equipe(projet_id)
-    validee = equipe_validee(proposition)
-    ctx.client.creer_equipe(projet_id, validee)
+    proposition = ctx.client.team_proposal(projet_id)
+    validee = validated_team(proposition)
+    ctx.client.create_team(projet_id, validee)
     noms = ", ".join(str(role["nom"]) for role in validee["roles"])
     ctx.note("équipe créée", f"{len(validee['roles'])} rôle(s) : {noms}")
     return len(validee["roles"])
@@ -227,7 +227,7 @@ def doter_d_une_equipe(ctx: Contexte, projet_id: str) -> int:
 
 def demander(ctx: Contexte, conversation: str, projet_id: str, texte: str) -> dict[str, Any]:
     """Envoie la demande de travail au fil et rend la réponse de l'orchestrateur."""
-    reponse = ctx.client.envoyer(texte, projet_id=projet_id, conversation=conversation)
+    reponse = ctx.client.send(texte, project_id=projet_id, conversation=conversation)
     ctx.note("demande envoyée", texte)
     ctx.note("réponse du fil", extrait(reponse))
     return reponse
@@ -241,8 +241,8 @@ def accorder(
     bornes: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Donne l'accord au cadrage proposé et rend la réponse qui ouvre le run."""
-    reponse = ctx.client.trancher_cadrage(
-        conversation=conversation, projet_id=projet_id, bornes=bornes
+    reponse = ctx.client.decide_framing(
+        conversation=conversation, project_id=projet_id, bounds=bornes
     )
     ctx.note("accord donné", extrait(reponse))
     return reponse
@@ -259,21 +259,21 @@ def suivre(
 ) -> dict[str, Any]:
     """Suit le run jusqu'à son issue et note ce qu'elle a été.
 
-    `approuve` et `demandes` sont ceux d'`attendre_le_run` : la personne qui refuse,
+    `approuve` et `demandes` sont ceux d'`wait_for_run` : la personne qui refuse,
     et ce qu'elle a refusé. `delai_s` remplace le délai par run quand une partie en a
     déjà été attendue.
     """
-    detail = attendre_le_run(
+    detail = wait_for_run(
         ctx.client,
         run_id,
-        projet_id=projet_id,
-        delai_s=ctx.delai_run_s if delai_s is None else delai_s,
+        project_id=projet_id,
+        timeout_s=ctx.delai_run_s if delai_s is None else delai_s,
         note=ctx.note,
-        horloge=ctx.horloge,
-        dormir=ctx.dormir,
-        arbitrages=ctx.arbitrages,
-        approuve=approuve,
-        demandes=demandes,
+        clock=ctx.horloge,
+        sleep=ctx.dormir,
+        approvals=ctx.arbitrages,
+        approve=approuve,
+        pending_items=demandes,
     )
     ctx.note(
         "run soldé",
@@ -355,7 +355,7 @@ def naitre_dans_l_atelier(
     *,
     montage: Callable[[], AbstractContextManager[object]] = nullcontext,
     precision: str = REPONSE_SANS_PRECISION,
-) -> Issue | None:
+) -> Outcome | None:
     """Fait proposer un projet neuf par le fil **sans projet**, rangé dans `racine`.
 
     Rend `None` quand le projet proposé est rangé là.
@@ -378,9 +378,9 @@ def naitre_dans_l_atelier(
         ctx, conversation, demander(ctx, conversation, "", demande), precision=precision
     )
     if proposee is None:
-        return rouge(
+        return red(
             f"le fil n'a proposé aucun projet en {TOURS_PROPOSITION} tours pour « {demande} »",
-            cout_usd=None,
+            cost_usd=None,
         )
     ctx.note("projet proposé", projet_en_mots(proposee))
     if meme_dossier(str(proposee.get("racine") or ""), racine):
@@ -389,15 +389,13 @@ def naitre_dans_l_atelier(
         corrigee = proposition_du_fil(
             ctx,
             conversation,
-            demander(
-                ctx, conversation, "", f"Mets-le plutôt dans le dossier {racine.as_posix()}."
-            ),
+            demander(ctx, conversation, "", f"Mets-le plutôt dans le dossier {racine.as_posix()}."),
         )
     if corrigee is None or not meme_dossier(str(corrigee.get("racine") or ""), racine):
-        return empeche(
+        return impeded(
             "le projet n'a pas pu être rangé dans l'atelier du banc (proposé : "
             f"{(corrigee or proposee).get('racine')}) : {scenario} ne déclare rien ailleurs",
-            cout_usd=None,
+            cost_usd=None,
         )
     ctx.note("dossier rangé dans l'atelier", projet_en_mots(corrigee))
     return None
@@ -432,7 +430,7 @@ def lancer_dans_le_fil(
     *,
     versionner: bool = False,
     repondre: Repondeur | None = None,
-) -> Lancement | Issue:
+) -> Lancement | Outcome:
     """L'accord, l'outillage, l'équipe, puis le run — le lancement, ou pourquoi il n'a pas eu lieu.
 
     Tout passe par le fil, dans l'ordre où une personne le vit (#1162) : elle accepte
@@ -451,29 +449,27 @@ def lancer_dans_le_fil(
     naissance = accepter_le_projet(
         ctx, conversation, racine, versionner=versionner, repondre=repondre
     )
-    if isinstance(naissance, Issue):
+    if isinstance(naissance, Outcome):
         return naissance
     projet_id, ecrites = naissance
 
     reponse = demander(ctx, conversation, projet_id, travail)
     if not reponse.get("recrutement"):
-        return rouge(
+        return red(
             "le fil n'a proposé aucune équipe sur un projet qui n'en a pas "
             f"(proposition de run : {str(reponse.get('proposition') or '—')!r})",
             run_id=run_de(reponse),
-            cout_usd=None,
+            cost_usd=None,
         )
     recrutement = valider_l_equipe(ctx, conversation, projet_id)
-    if isinstance(recrutement, Issue):
+    if isinstance(recrutement, Outcome):
         return recrutement
     proposition, validee, suite = recrutement
     if not suite.get("proposition"):
-        return rouge(
-            "l'équipe validée, le fil n'a pas reproposé le travail demandé", cout_usd=None
-        )
+        return red("l'équipe validée, le fil n'a pas reproposé le travail demandé", cost_usd=None)
     run_id = run_de(accorder(ctx, conversation, projet_id))
     if not run_id:
-        return rouge("l'accord n'a ouvert aucun run", cout_usd=None)
+        return red("l'accord n'a ouvert aucun run", cost_usd=None)
     return Lancement(projet_id, run_id, ecrites, proposition, validee)
 
 
@@ -484,7 +480,7 @@ def accepter_le_projet(
     *,
     versionner: bool = False,
     repondre: Repondeur | None = None,
-) -> tuple[str, tuple[str, ...]] | Issue:
+) -> tuple[str, tuple[str, ...]] | Outcome:
     """Accepte le projet que le fil propose, puis conduit son outillage — `(projet, écrites)`.
 
     La seconde moitié de la naissance (#1294), après `naitre_dans_l_atelier` : l'accord
@@ -492,22 +488,22 @@ def accepter_le_projet(
     et `versionner` le met sous Git — voir `lancer_dans_le_fil`, qui enchaîne ensuite le
     travail, et l'exercice (#1569), qui s'arrête là.
     """
-    accord = ctx.client.declarer_par_le_fil(conversation=conversation)
+    accord = ctx.client.declare_through_chat(conversation=conversation)
     ctx.note("accord donné", extrait(accord))
     cree = accord.get("projet_cree")
     if not isinstance(cree, Mapping) or not cree.get("id"):
-        return rouge(f"l'accord n'a déclaré aucun projet : {extrait(accord)}", cout_usd=None)
+        return red(f"l'accord n'a déclaré aucun projet : {extrait(accord)}", cost_usd=None)
     projet_id = str(cree["id"])
     ctx.projet_id, ctx.racine = projet_id, racine
 
     ecrites, inacheve = outiller_dans_le_fil(ctx, conversation, accord, repondre=repondre)
     if inacheve:
-        return rouge(inacheve, cout_usd=None)
+        return red(inacheve, cost_usd=None)
     if not ecrites:
-        return rouge(
+        return red(
             "aucune pièce d'outillage ne s'est écrite dans la conversation : le projet né "
             "n'a reçu ni instructions ni commandes",
-            cout_usd=None,
+            cost_usd=None,
         )
     ctx.note("outillage écrit sur accord", ", ".join(ecrites))
 
@@ -515,12 +511,12 @@ def accepter_le_projet(
         if cree.get("versionne"):
             ctx.note("projet versionné", "dès sa naissance, comme le fil l'a proposé")
         else:
-            fiche = ctx.client.versionner_projet(projet_id)
+            fiche = ctx.client.version_project(projet_id)
             if not fiche.get("vcs"):
-                return empeche(
+                return impeded(
                     "le projet né dans le fil n'a pas pu être versionné par le geste de "
                     f"l'écran Projets ({cree.get('versionnement_refuse') or 'sans cause dite'})",
-                    cout_usd=None,
+                    cost_usd=None,
                 )
             ctx.note("projet versionné", "par `POST /api/projets/{id}/versionner`")
     return projet_id, tuple(ecrites)
@@ -528,17 +524,17 @@ def accepter_le_projet(
 
 def valider_l_equipe(
     ctx: Contexte, conversation: str, projet_id: str
-) -> tuple[Mapping[str, Any], Mapping[str, Any], dict[str, Any]] | Issue:
+) -> tuple[Mapping[str, Any], Mapping[str, Any], dict[str, Any]] | Outcome:
     """Valide dans le fil l'équipe que l'analyse propose — `(proposée, validée, suite du fil)`.
 
     Le geste qui répond à une demande de recrutement (#1146) : l'équipe est reprise
-    **telle quelle** (`equipe_validee`), comme une personne accepte ce qu'on lui montre.
+    **telle quelle** (`validated_team`), comme une personne accepte ce qu'on lui montre.
     """
-    proposition = ctx.client.proposition_equipe(projet_id)
-    validee = equipe_validee(proposition)
+    proposition = ctx.client.team_proposal(projet_id)
+    validee = validated_team(proposition)
     if not validee["roles"]:
-        return rouge("l'analyse du projet n'a proposé aucun rôle", cout_usd=None)
-    suite = ctx.client.recruter(conversation=conversation, validee=validee)
+        return red("l'analyse du projet n'a proposé aucun rôle", cost_usd=None)
+    suite = ctx.client.recruit(conversation=conversation, validated=validee)
     noms = ", ".join(str(role["nom"]) for role in validee["roles"])
     ctx.note("équipe validée dans le fil", f"{noms} — {extrait(suite)}")
     return proposition, validee, suite
@@ -571,7 +567,7 @@ def message_de_fin(
     while True:
         porteurs = [
             message
-            for message in ctx.client.fil(conversation)
+            for message in ctx.client.chat(conversation)
             if str(message.get("run_id") or "") == run_id
             and str(message.get("auteur") or "") != "utilisateur"
         ]
@@ -640,16 +636,16 @@ def outiller_dans_le_fil(
                 "question d'outillage",
                 f"« {question.get('intitule')} » → {valeur}{' (avec ses mots)' if libre else ''}",
             )
-            message = ctx.client.repondre_question(
-                conversation=conversation, valeur=valeur, libre=libre
+            message = ctx.client.answer_question(
+                conversation=conversation, value=valeur, free_form=libre
             )
             continue
         if isinstance(piece, Mapping) and piece.get("chemin"):
             decision = DECISION_ECRIRE if piece.get("ecrivable", True) else DECISION_PASSER
-            message = ctx.client.trancher_piece(
+            message = ctx.client.decide_item(
                 conversation=conversation,
                 decision=decision,
-                piece=str(piece.get("empreinte") or ""),
+                item=str(piece.get("empreinte") or ""),
             )
             fait = message.get("piece_ecrite")
             etat = str(fait.get("etat") or "—") if isinstance(fait, Mapping) else "—"
@@ -727,7 +723,7 @@ def runs_en_vol(ctx: Contexte) -> tuple[str, ...]:
     """
     return tuple(
         str(resume.get("run_id") or "")
-        for resume in ctx.client.executions()
+        for resume in ctx.client.runs()
         if str(resume.get("statut") or "") not in STATUTS_EXECUTION_TERMINAUX
         and str(resume.get("vitalite") or "") != VITALITE_ORPHELIN
     )
@@ -743,7 +739,7 @@ def reprendre(ctx: Contexte, run_id: str) -> tuple[str, str]:
     run : le banc jouait les deux dans cet ordre. Un refus remonte désormais tel quel —
     c'est le run qui ne se reprend pas, et l'oracle le dit.
     """
-    resume = ctx.client.reprendre(run_id)
+    resume = ctx.client.resume(run_id)
     return str(resume.get("run_id") or run_id), "reprise (`…/reprendre`)"
 
 
@@ -754,7 +750,7 @@ POSTES_DU_GRAND_LIVRE: tuple[str, ...] = ("orchestration", "fil")
 
 
 def cout_du_grand_livre(
-    client: ClientAPI, projet_id: str, detail: Mapping[str, Any]
+    client: APIClient, projet_id: str, detail: Mapping[str, Any]
 ) -> tuple[float | None, str, dict[str, float]]:
     """Ce que le projet a coûté, et ses postes — lu au grand livre du projet, du run à défaut.
 
@@ -765,8 +761,8 @@ def cout_du_grand_livre(
     """
     if projet_id:
         try:
-            vue = client.couts(projet_id)
-        except ErreurAPI:
+            vue = client.costs(projet_id)
+        except APIError:
             vue = {}
         total = vue.get("total")
         if isinstance(total, Mapping) and total.get("cout_usd") is not None:

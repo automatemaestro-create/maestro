@@ -27,7 +27,7 @@ poste dans le clone principal. Il a donc son propre espace (`<espace>.banc`) et
 ses propres dépôts, sous `.maestro/banc/` de la copie. Une API démarrée par
 `maestro-api --etat-banc` s'y place en posant `environnement()` sur son process —
 ses hôtes détachés en héritent, comme de tout le reste de son environnement.
-Le reste du geste (sauver, rouvrir) est dans `maestro.scenarios.etat`.
+Le reste du geste (sauver, rouvrir) est dans `maestro.scenarios.bench_state`.
 
 ⚠ **Les variables ne sont pas recopiées en shell.** `start.sh` ne connaît aucun
 nom de dépôt ni de variable : il passe `--etat-banc`, et Python résout. Les noms

@@ -30,7 +30,7 @@ Ce que ce fichier garde, et qui ne se voit nulle part ailleurs :
    l'adresse du worktree un dossier sans `.git` que Git tenait encore pour celui de
    la branche — S12 s'y arrêtait. Le worktree est désormais intact ou retiré à tout
    instant, et une coquille d'avant le correctif n'arrête ni la lecture du travail en
-   vol (`en_cours_d_ecriture`), ni la
+   vol (`being_written`), ni la
    sauvegarde, ni le montage suivant, ni le ramassage. La mort de l'hôte est jouée
    par une exception que rien n'attrape, au milieu de l'effacement.
 
@@ -83,7 +83,7 @@ from maestro.sandbox import (
     sauver_le_travail_en_vol,
 )
 from maestro.sandbox import projet as espace_projet
-from maestro.scenarios.projets import en_cours_d_ecriture
+from maestro.scenarios.projects import being_written
 
 GIT = shutil.which("git")
 
@@ -861,7 +861,7 @@ def test_un_demontage_tue_pendant_qu_il_efface_ne_laisse_pas_de_coquille(
 
     assert _coquilles(racine) == []
     assert not chemin.exists()
-    assert en_cours_d_ecriture(racine, branche_de_tache(TACHE)) == ()
+    assert being_written(racine, branche_de_tache(TACHE)) == ()
     # Le travail, lui, était sur sa branche avant que rien ne s'efface.
     assert _fichiers_de_la_branche(racine) == {"package.json", "src/recettes.ts", "tsconfig.json"}
 
@@ -911,7 +911,7 @@ def test_une_mort_entre_l_ecart_et_l_oubli_ne_laisse_rien_de_lisible_a_moitie(
 
     assert not chemin.exists()
     assert _worktrees_de_la_branche(racine) == [(chemin, True)]
-    assert en_cours_d_ecriture(racine, branche_de_tache(TACHE)) == ()
+    assert being_written(racine, branche_de_tache(TACHE)) == ()
     assert sauver_le_travail_en_vol(projet, TACHE) is False
     with espace_de_travail(projet, tache_id=TACHE) as ws:
         assert (ws.path / "src" / "recettes.ts").is_file()
@@ -963,7 +963,7 @@ def test_une_coquille_d_avant_le_correctif_n_arrete_ni_l_oracle_ni_la_sauvegarde
     _coquille_d_avant_le_correctif(projet)
     avant = _git(racine, "rev-parse", branche_de_tache(TACHE)).strip()
 
-    assert en_cours_d_ecriture(racine, branche_de_tache(TACHE)) == ()
+    assert being_written(racine, branche_de_tache(TACHE)) == ()
     assert sauver_le_travail_en_vol(projet, TACHE) is False
     assert _git(racine, "rev-parse", branche_de_tache(TACHE)).strip() == avant
 

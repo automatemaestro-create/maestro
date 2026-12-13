@@ -1350,9 +1350,9 @@ def test_captures_sh_rouvre_l_etat_du_banc_avant_de_servir_l_api_reelle() -> Non
     rejouerait l'ancien journal (#1164)."""
     code = _code_shell(CAPTURES_SH.read_text(encoding="utf-8"))
     etapes = [
-        "-m maestro.scenarios.etat --verifier",
-        "-m maestro.scenarios.etat --decrire",
-        "-m maestro.scenarios.etat --rouvrir",
+        "-m maestro.scenarios.bench_state --verifier",
+        "-m maestro.scenarios.bench_state --decrire",
+        "-m maestro.scenarios.bench_state --rouvrir",
         "-m maestro.controltower.cli --port",
     ]
     positions = [code.find(etape) for etape in etapes]
