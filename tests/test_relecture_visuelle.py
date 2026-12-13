@@ -1385,6 +1385,31 @@ def test_une_seule_ligne_tue_suffit_et_elle_seule_est_nommee(forge: Depot) -> No
     assert lignes_manquantes(acheve.stderr) == [tue]
 
 
+def test_la_grille_porte_simplicite_et_finition(forge: Depot) -> None:
+    """Un écran peut passer toutes les autres lignes en montrant d'office des identifiants, des
+    chemins ou des noms d'outils (#1413) : « Simplicité » le demande, sur la source qui le décide
+    (docs/46 §2.2). Et simple n'est pas dépouillé : « Finition » juge la direction visuelle retenue
+    (docs/39). Ce test épingle les deux libellés et leurs sources, et qu'un jugement qui en tait un
+    est refusé en le nommant ; que le regard rende ✗ ou ✓ à bon escient ne se prouve que par
+    l'exercice, consigné sur le ticket."""
+    lignes = {
+        ligne.split("\t")[0]: ligne.split("\t")
+        for ligne in GRILLE.read_text(encoding="utf-8").splitlines()
+        if ligne and not ligne.startswith("#")
+    }
+    for libelle, source in (("Simplicité", "docs/46 §2.2"), ("Finition", "docs/39")):
+        assert libelle in lignes, f"la grille ne porte pas « {libelle} »"
+        assert source in lignes[libelle][2], lignes[libelle]
+        complet = grille_remplie()
+        ampute = "".join(
+            ligne + "\n" for ligne in complet.splitlines() if not ligne.startswith(f"| {libelle} |")
+        )
+        assert ampute != complet, "la ligne n'a pas été retirée : le test ne prouverait rien"
+        acheve = forge.lib("relecture-note", "86", jugement(forge, "vu.md", ampute))
+        assert acheve.returncode == 5, acheve.stdout + acheve.stderr
+        assert lignes_manquantes(acheve.stderr) == [libelle]
+
+
 @pytest.mark.parametrize(
     ("reponse", "code"),
     [

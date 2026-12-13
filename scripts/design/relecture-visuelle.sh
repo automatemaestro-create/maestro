@@ -1070,7 +1070,9 @@ Une ligne = une paire : même écran, même thème, même état. « écran nouve
 ce ticket et n'a que son après. « non capturé » : personne ne l'a pris — ce qui en dépend est « non vu ».
 Chaque état vient de la vraie stack, jamais d'un scénario factice : deux stacks qui servent le même
 état ne le servent pas au même instant, et un âge relatif ou un identifiant peut différer d'un côté
-à l'autre sans que le ticket y soit pour rien.
+à l'autre sans que le ticket y soit pour rien. La pastille ronde marquée « N » en bas à gauche est
+l'indicateur du serveur de développement qui sert les captures, présent sur chacune : ce n'est pas
+un constat sur l'écran.
 TETE
     while IFS= read -r etat; do
       [ -z "$etat" ] && continue

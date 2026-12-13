@@ -153,7 +153,7 @@ La personne invitait à en proposer un. Quatre contrôles sont retenus :
    Elle **informe, ne bloque pas** : chaque point se corrige d'un geste ou s'ignore en le disant.
 3. **La recette de chaque jalon livré** (#1424) : le livrable exercé contre les critères du cahier, chacun ✓ ou ✗ avec sa pièce. *Lire le code n'est pas l'exercer.*
 4. **Pour Maestro lui-même** :
-   - un critère « simplicité » dans la grille de la relecture visuelle (#1413), jugé par le regard neuf : l'écran se comprend sans connaître le moteur, montre plutôt qu'il n'explique, et dit la suite ;
+   - un critère « simplicité » dans la grille de la relecture visuelle (#1413), jugé par le regard qui relit (le regard neuf pour un ticket qui décide d'un écran) : l'écran se comprend sans connaître le moteur, montre plutôt qu'il n'explique, et dit la suite. Sa voisine « Finition » juge que simple ne veut pas dire bas de gamme : contre la direction retenue en docs/39, contre l'avant tant qu'aucune ne l'est ;
    - le compte du menu épinglé par un test (#1410) ;
    - un `/retex-utilisateur` au bouclage du jalon.
 

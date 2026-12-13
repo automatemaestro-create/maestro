@@ -2998,6 +2998,28 @@ se **conteste sur pièces**, jamais ne se retire : l'essai de #980 a relevé un 
 « teinté de rouge » en sombre, blanc sur la capture et sans couleur dans le code), et l'auteur qui
 répond « ce n'est pas ce que je voulais faire » n'apporte pas une pièce.
 
+**Deux lignes jugent ce que les règles du socle ne voient pas (#1413).** Un écran peut tenir la
+hiérarchie, la densité et les deux thèmes en montrant d'office un chemin, un identifiant ou un code
+d'erreur : l'interface est devenue technique ticket après ticket sans qu'aucun ✗ ne le dise.
+**Simplicité** demande si l'écran se comprend sans connaître le moteur, montre plutôt qu'il
+n'explique et dit la suite ([docs/46 §2.2](./46-decision-un-projet-se-concoit-en-phases.md)) ;
+**Finition** demande qu'il n'y gagne pas un air de formulaire nu — simple ne veut pas dire bas de
+gamme. Elle juge la direction visuelle retenue en [docs/39](./39-decision-niveau-visuel-choisi.md) ;
+tant qu'aucune ne l'est, elle juge contre l'avant (ou les autres écrans de la saisine), pour qu'une
+dette ancienne ne rende pas ✗ chaque relecture. Ce sont des jugements du regard qui relit — le
+regard neuf pour un ticket qui décide d'un écran, la session sinon —, jamais une liste de mots
+(#746) : la question nomme ce qu'un regard voit, et ses exemples restent des exemples. La saisine
+dit que l'indicateur du serveur de développement, présent sur chaque capture, n'est pas un constat.
+Éprouvées le 2026-12-13, une saisine par écran et l'oracle
+écrit avant de jouer (relevé sur #1413). Les deux écrans de la vraie stack, deux étapes de la mise
+en route, ont rendu Simplicité ✗. Le second, choisi comme écran conforme, l'a rendu **contre
+l'oracle, et à raison sur pièces** : il affiche le chemin du poste, parle le vocabulaire du moteur
+et ne met pas en avant l'étape qui reste à faire. Aucun écran de Maestro n'étant conforme au
+2026-12-13 (#1409 à venir), la ligne a été éprouvée sur un **témoin construit** (un accueil statique avec sa frise de
+jalons, une décision et la suite), qui a rendu Simplicité ✓. Rejoué sur la grille livrée, l'écran
+technique rend toujours ✗ et le témoin ✓, et Finition, sans avant ni voisin, rend « non vu » sur
+les deux plutôt qu'un goût.
+
 La **planche** (`relecture-visuelle.sh --planche`) rend l'avant et l'après côte à côte, le jugement en
 tête, en un fichier HTML autonome (mécanique de `scripts/presentation/build.py`, reprise par import).
 Elle est recopiée dans le **clone principal** : `/ticket-finish` ramasse le worktree juste après le
