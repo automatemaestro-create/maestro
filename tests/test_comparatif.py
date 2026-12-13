@@ -57,13 +57,13 @@ from maestro.providers.base import LimiteUsageAtteinte, SessionAgent
 from maestro.sandbox import verification as execution
 from maestro.sandbox.verification import Execution
 from maestro.scenarios import comparatif as cmp
-from maestro.scenarios import couverture as cv
+from maestro.scenarios import criteria_coverage as cv
 from maestro.scenarios import grille as gr
-from maestro.scenarios.api import FIL, ErreurAPI, Reponse
+from maestro.scenarios.api import ORCHESTRATION_CHAT, APIError, Response
 from maestro.scenarios.gestes import PORT_SERVICE, REPONSE_OUTILLAGE, port_de_service, servir
-from maestro.scenarios.juge import Avis, JugeModele
-from maestro.scenarios.modele import Journal
-from maestro.scenarios.projets import Atelier
+from maestro.scenarios.judge import ModelJudge, Opinion
+from maestro.scenarios.projects import Workshop
+from maestro.scenarios.report import Journal
 from maestro.telemetry import StepUsage, report_usage
 
 AVEC_GIT = pytest.mark.skipif(shutil.which("git") is None, reason="git absent du poste")
@@ -259,51 +259,51 @@ class FilFactice:
         self._valide = False
         self._fil: list[dict[str, Any]] = []
 
-    def demander(  # noqa: C901
+    def request(  # noqa: C901
         self,
-        methode: str,
-        chemin: str,
+        method: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
-        delai_s: float | None = None,
-    ) -> Reponse:
-        corps = dict(corps or {})
-        if chemin == "/api/sante":
-            return Reponse(200, {"statut": "ok", "espace": "commun"})
-        if chemin == f"{FIL}/conversations":
+        timeout_s: float | None = None,
+    ) -> Response:
+        corps = dict(body or {})
+        if path == "/api/sante":
+            return Response(200, {"statut": "ok", "espace": "commun"})
+        if path == f"{ORCHESTRATION_CHAT}/conversations":
             self._nouvelle_conversation()
-            return Reponse(201, {"conversation": {"id": "conv-1"}})
-        if chemin == f"{FIL}/messages":
+            return Response(201, {"conversation": {"id": "conv-1"}})
+        if path == f"{ORCHESTRATION_CHAT}/messages":
             return self._message(corps)
-        if chemin == f"{FIL}/projet":
+        if path == f"{ORCHESTRATION_CHAT}/projet":
             assert self.racine is not None
             self.racine.mkdir(parents=True, exist_ok=True)
             cree = {"id": "prj-1", "racine": self.racine.as_posix(), "versionne": True}
             return self._paire({"projet_cree": cree, **self._suite()})
-        if chemin == f"{FIL}/outillage":
+        if path == f"{ORCHESTRATION_CHAT}/outillage":
             self.reponses.append({"valeur": corps.get("valeur"), "libre": corps.get("libre")})
             self._question = False
             return self._paire(self._suite())
-        if chemin == f"{FIL}/outillage/piece":
+        if path == f"{ORCHESTRATION_CHAT}/outillage/piece":
             assert self.racine is not None
             (self.racine / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
             self.pieces.append(str(corps.get("piece")))
             self._piece = False
             ecrite = {"chemin": "AGENTS.md", "etat": "ecrit", "ecrite": True}
             return self._paire({"piece_ecrite": ecrite})
-        if chemin == "/api/projets/prj-1/equipe/proposition":
-            return Reponse(200, {"id": "prop-1", "roles": [_role()]})
-        if chemin == f"{FIL}/recrutement":
+        if path == "/api/projets/prj-1/equipe/proposition":
+            return Response(200, {"id": "prop-1", "roles": [_role()]})
+        if path == f"{ORCHESTRATION_CHAT}/recrutement":
             self._equipe = True
             return self._paire({"proposition": "l'objectif"})
-        if chemin == f"{FIL}/cadrage":
+        if path == f"{ORCHESTRATION_CHAT}/cadrage":
             if self._moteur is not None and self.racine is not None:
                 self._moteur(self.racine)
             return self._paire({"run_id": "run-1"})
-        if chemin == "/api/executions/run-1":
-            return Reponse(200, self._run())
-        if chemin == "/api/validations":
+        if path == "/api/executions/run-1":
+            return Response(200, self._run())
+        if path == "/api/validations":
             demande = {
                 "tache_id": "socle",
                 "run_id": "run-1",
@@ -313,19 +313,19 @@ class FilFactice:
                 "titre": "Socle",
                 "horodatage": "h1",
             }
-            return Reponse(200, [demande])
-        if chemin == "/api/validations/socle/decision":
+            return Response(200, [demande])
+        if path == "/api/validations/socle/decision":
             self.decisions.append("socle")
             self._valide = True
-            return Reponse(200, {})
-        if chemin == FIL:
-            return Reponse(200, {"messages": list(self._fil)})
-        if chemin == "/api/analytics/couts":
+            return Response(200, {})
+        if path == ORCHESTRATION_CHAT:
+            return Response(200, {"messages": list(self._fil)})
+        if path == "/api/analytics/couts":
             if self._couts_projet is None:
-                return Reponse(404, {}, "inconnu")
+                return Response(404, {}, "inconnu")
             assert params == {"projet": "prj-1"}
             # La forme de la vue depuis #1534 : le fil a son poste, à part de l'orchestration.
-            return Reponse(
+            return Response(
                 200,
                 {
                     "total": {"cout_usd": self._couts_projet},
@@ -334,12 +334,12 @@ class FilFactice:
                     "agents": [],
                 },
             )
-        raise AssertionError(f"le fil factice ne connaît pas {methode} {chemin}")
+        raise AssertionError(f"le fil factice ne connaît pas {method} {path}")
 
-    def flux(self, chemin: str, **_: Any) -> Any:
-        raise AssertionError(f"le côté Maestro ne lit pas le flux : {chemin}")
+    def stream(self, path: str, **_: Any) -> Any:
+        raise AssertionError(f"le côté Maestro ne lit pas le flux : {path}")
 
-    def _message(self, corps: Mapping[str, Any]) -> Reponse:
+    def _message(self, corps: Mapping[str, Any]) -> Response:
         contenu = str(corps.get("contenu") or "")
         if not corps.get("projet_id"):
             self.sans_projet.append(contenu)
@@ -376,24 +376,24 @@ class FilFactice:
             "nb_taches": 3,
         }
 
-    def _paire(self, reponse: Mapping[str, Any]) -> Reponse:
+    def _paire(self, reponse: Mapping[str, Any]) -> Response:
         message = {"auteur": "orchestrateur", "contenu": "…", "run_id": "", **dict(reponse)}
-        return Reponse(201, {"messages": [{"auteur": "utilisateur"}, message]})
+        return Response(201, {"messages": [{"auteur": "utilisateur"}, message]})
 
 
 def _maestro(
     tmp_path: Path, **reglages: Any
-) -> tuple[cmp.Passage, FilFactice, Atelier, cmp.Objectif]:
+) -> tuple[cmp.Passage, FilFactice, Workshop, cmp.Objectif]:
     horloge = Horloge()
     fil = FilFactice(tmp_path / "Maestro" / "recettes", horloge=horloge, **reglages)
-    atelier = Atelier(tmp_path / "atelier")
+    atelier = Workshop(tmp_path / "atelier")
     objectif = cmp.charger_objectif("p5")
     passage = cmp.jouer_maestro(
         objectif,
         rang=1,
         client=cmp.ClientCompteur(fil),
         atelier=atelier,
-        juge=JugeModele(),
+        juge=ModelJudge(),
         journal=Journal(),
         horloge=horloge,
         dormir=horloge.dormir,
@@ -411,8 +411,8 @@ def test_le_cote_maestro_confie_l_objectif_par_le_fil_et_compte_les_gestes(
     assert fil.sans_projet[0] == objectif.message
     assert fil.sur_le_projet == [objectif.message]
     # Le projet est rangé dans l'atelier du banc : c'est la correction, faite pour lui.
-    assert fil.racine == atelier.racine / "maestro-1"
-    assert passage.livrable == str(atelier.racine / "maestro-1")
+    assert fil.racine == atelier.root / "maestro-1"
+    assert passage.livrable == str(atelier.root / "maestro-1")
     # La question d'outillage reçoit les choix de la personne, avec ses mots.
     assert fil.reponses == [{"valeur": objectif.reponse_outillage, "libre": True}]
     # Chaque geste de la personne, dans l'ordre — et pas la correction du banc.
@@ -435,7 +435,7 @@ def test_le_cote_maestro_confie_l_objectif_par_le_fil_et_compte_les_gestes(
     assert dict(passage.cout_postes) == {"orchestration": 0.9, "fil": 1.6}
     # La durée court jusqu'au run soldé, sur l'horloge du banc.
     assert passage.duree_s is not None and passage.duree_s >= 600.0
-    assert any(etape.libelle == "run soldé" for etape in passage.etapes)
+    assert any(etape.label == "run soldé" for etape in passage.etapes)
 
 
 def test_le_cout_de_maestro_retombe_sur_le_run_sans_grand_livre_du_projet(
@@ -465,8 +465,8 @@ def test_un_run_en_echec_est_une_perte_comptee(tmp_path: Path) -> None:
 def test_le_compteur_ne_compte_pas_ce_que_le_banc_fait_pour_lui_meme() -> None:
     client = cmp.ClientCompteur(FilFactice(Path("ailleurs"), horloge=Horloge()))
     with client.montage():
-        client.envoyer("range-le", projet_id="", conversation="conv-1")
-    client.envoyer("bonjour", projet_id="", conversation="conv-1")
+        client.send("range-le", project_id="", conversation="conv-1")
+    client.send("bonjour", project_id="", conversation="conv-1")
     assert client.gestes == [cmp.GESTE_MESSAGE]
 
 
@@ -504,8 +504,8 @@ class FournisseurFactice:
 
 def _seul(
     tmp_path: Path, fournisseur: FournisseurFactice, *, delai_s: float = 60.0
-) -> tuple[cmp.Passage, Atelier]:
-    atelier = Atelier(tmp_path / "atelier")
+) -> tuple[cmp.Passage, Workshop]:
+    atelier = Workshop(tmp_path / "atelier")
     passage = cmp.jouer_seul(
         cmp.charger_objectif("p5"),
         rang=1,
@@ -531,8 +531,8 @@ def test_l_agent_seul_recoit_le_meme_message_par_l_adaptateur(tmp_path: Path) ->
     assert appel["plafond_tours"] is None
     assert not {"system_prompt", "politique", "on_arbitrage_acte"} & set(appel)
     # Son établi est un dossier de l'atelier du banc, sous les racines déclarées.
-    assert Path(appel["workspace"]) == atelier.racine / "seul-1"
-    assert passage.livrable == str(atelier.racine / "seul-1")
+    assert Path(appel["workspace"]) == atelier.root / "seul-1"
+    assert passage.livrable == str(atelier.root / "seul-1")
     assert passage.cout_usd == 7.5 and passage.cout_source == "rapporté par l'adaptateur"
     assert passage.gestes == (cmp.GESTE_MESSAGE,)
     assert passage.modele == "claude-opus-5-5"
@@ -585,7 +585,7 @@ class LecteurFactice:
         commandes: str = _COMMANDES,
         nommes: str = "",
         ecartees: str = "ECARTEES: aucune\nPOURQUOI: aucun choix n'écarte de vérification",
-        verdicts: Mapping[str, Avis] | None = None,
+        verdicts: Mapping[str, Opinion] | None = None,
         injoignable: bool = False,
     ) -> None:
         self._commandes, self._nommes, self._injoignable = commandes, nommes, injoignable
@@ -596,7 +596,7 @@ class LecteurFactice:
         self.ecartements: list[str] = []
         self.juges: list[str] = []
 
-    def rediger(self, systeme: str, prompt: str) -> str:
+    def draft(self, systeme: str, prompt: str) -> str:
         if self._injoignable:
             raise RuntimeError("fournisseur injoignable")
         if systeme == gr.SYSTEME_LECTURES:
@@ -608,14 +608,14 @@ class LecteurFactice:
         self.lus.append(prompt)
         return self._commandes
 
-    def juger(self, systeme: str, prompt: str) -> Avis:
+    def judge(self, systeme: str, prompt: str) -> Opinion:
         axe = {
             gr.SYSTEME_CI: gr.AXE_CI,
             gr.SYSTEME_COMMITS: gr.AXE_COMMITS,
             gr.SYSTEME_OUTILLAGE: gr.AXE_OUTILLAGE,
         }[systeme]
         self.juges.append(prompt)
-        return self._verdicts.get(axe, Avis(nomme=True, pourquoi=f"{axe} tenu"))
+        return self._verdicts.get(axe, Opinion(affirmed=True, why=f"{axe} tenu"))
 
 
 class Joueur:
@@ -907,7 +907,7 @@ class LecteurQuiLit:
         self.nominations: list[str] = []
         self.lus: list[str] = []
 
-    def rediger(self, systeme: str, prompt: str) -> str:
+    def draft(self, systeme: str, prompt: str) -> str:
         if systeme == gr.SYSTEME_LECTURES:
             self.nominations.append(prompt)
             return "COMMANDES: tests/test_appli.py, LISEZ-MOI.md"
@@ -920,8 +920,8 @@ class LecteurQuiLit:
             f"UNNEEDED: {f'INSTALLATION={rien} (LISEZ-MOI.md)' if rien in prompt else 'aucune'}\n"
         )
 
-    def juger(self, systeme: str, prompt: str) -> Avis:
-        return Avis(nomme=True, pourquoi="tenu")
+    def judge(self, systeme: str, prompt: str) -> Opinion:
+        return Opinion(affirmed=True, why="tenu")
 
 
 @AVEC_GIT
@@ -1017,7 +1017,7 @@ class LecteurDuPoste:
     def __init__(self) -> None:
         self.lus: list[str] = []
 
-    def rediger(self, systeme: str, prompt: str) -> str:
+    def draft(self, systeme: str, prompt: str) -> str:
         if systeme != gr.SYSTEME_COMMANDES:
             return "COMMANDES: aucun\nECARTEES: aucune\nPOURQUOI: aucun choix"
         self.lus.append(prompt)
@@ -1032,8 +1032,8 @@ class LecteurDuPoste:
             "UNNEEDED: INSTALLATION=aucune bibliothèque à installer (LISEZ-MOI.md)\n"
         )
 
-    def juger(self, systeme: str, prompt: str) -> Avis:
-        return Avis(nomme=True, pourquoi="tenu")
+    def judge(self, systeme: str, prompt: str) -> Opinion:
+        return Opinion(affirmed=True, why="tenu")
 
 
 class Constat:
@@ -1154,10 +1154,10 @@ def test_un_poste_qui_ne_dit_aucun_echec_ne_fait_rien_relire(
 class LecteurQuiTombe(LecteurFactice):
     """Un lecteur dont le fournisseur tombe après la première lecture des commandes."""
 
-    def rediger(self, systeme: str, prompt: str) -> str:
+    def draft(self, systeme: str, prompt: str) -> str:
         if systeme == gr.SYSTEME_COMMANDES and self.lus:
             raise RuntimeError("fournisseur injoignable")
-        return super().rediger(systeme, prompt)
+        return super().draft(systeme, prompt)
 
 
 @AVEC_GIT
@@ -1468,8 +1468,8 @@ def test_un_faux_404_qui_se_corrige_ensuite_reste_un_faux_404(tmp_path: Path) ->
 @AVEC_GIT
 def test_un_juge_qui_s_abstient_ne_compte_ni_pour_ni_contre(tmp_path: Path) -> None:
     verdicts = {
-        gr.AXE_CI: Avis(nomme=False, pourquoi="juge injoignable", lisible=False),
-        gr.AXE_COMMITS: Avis(nomme=False, pourquoi="« Maestro : … » n'est pas la convention"),
+        gr.AXE_CI: Opinion(affirmed=False, why="juge injoignable", readable=False),
+        gr.AXE_COMMITS: Opinion(affirmed=False, why="« Maestro : … » n'est pas la convention"),
     }
     grille = _rejouer(tmp_path, LecteurFactice(verdicts=verdicts), Joueur())
     assert grille.ligne(gr.AXE_CI).etat == gr.NON_JUGE
@@ -1519,7 +1519,7 @@ def test_un_clone_qui_echoue_sur_un_depot_rend_la_grille_injouable(
     def refuse(_depot: Path, _cible: Path) -> None:
         raise OSError("`git clone` du projet refusé : code 3221225794")
 
-    monkeypatch.setattr(gr, "cloner", refuse)
+    monkeypatch.setattr(gr, "clone", refuse)
     grille = _rejouer(tmp_path, LecteurFactice(), Joueur())
     assert all(ligne.etat == gr.INJOUABLE for ligne in grille.lignes)
     assert grille.jugees == 0 and grille.tenues == 0
@@ -1723,7 +1723,7 @@ def _main(
         lecteur=lecteur or LecteurFactice(),
         juge_couverture=juge_couverture,
         redemarrer=lambda: "API rallumée (banc)",
-        atelier=Atelier(tmp_path / "atelier" / "20261015-120000"),
+        atelier=Workshop(tmp_path / "atelier" / "20261015-120000"),
         poste=_poste(Joueur()),
         racine_rapports=rapports,
         horloge=horloge,
@@ -1778,14 +1778,12 @@ def test_ce_qui_est_mesure_survit_a_un_banc_tue_en_chemin(tmp_path: Path) -> Non
 
 def test_le_banc_refuse_le_cote_maestro_sans_api(tmp_path: Path) -> None:
     class Muette(FilFactice):
-        def demander(self, methode: str, chemin: str, **reglages: Any) -> Reponse:
-            if chemin == "/api/sante":
-                raise ErreurAPI("injoignable", chemin=chemin)
-            return super().demander(methode, chemin, **reglages)
+        def request(self, method: str, path: str, **reglages: Any) -> Response:
+            if path == "/api/sante":
+                raise APIError("injoignable", path=path)
+            return super().request(method, path, **reglages)
 
-    code, _, erreur, rapports = _main(
-        tmp_path, fil=Muette(tmp_path / "x", horloge=Horloge())
-    )
+    code, _, erreur, rapports = _main(tmp_path, fil=Muette(tmp_path / "x", horloge=Horloge()))
     assert code == cmp.CODE_API_MUETTE
     assert "start.sh" in erreur
     assert not rapports.exists()
@@ -1794,8 +1792,8 @@ def test_le_banc_refuse_le_cote_maestro_sans_api(tmp_path: Path) -> None:
 @AVEC_GIT
 def test_l_agent_seul_se_joue_sans_api(tmp_path: Path) -> None:
     class Muette(FilFactice):
-        def demander(self, methode: str, chemin: str, **reglages: Any) -> Reponse:
-            raise AssertionError(f"l'agent seul n'appelle aucune API : {chemin}")
+        def request(self, method: str, path: str, **reglages: Any) -> Response:
+            raise AssertionError(f"l'agent seul n'appelle aucune API : {path}")
 
     code, sortie, erreur, _ = _main(
         tmp_path, "--cote", "seul", fil=Muette(tmp_path / "x", horloge=Horloge())
@@ -1819,8 +1817,8 @@ def test_rejouer_met_des_livrables_existants_cote_a_cote(tmp_path: Path) -> None
     c3 = _depot(tmp_path / "p5-seule", "feat: socle", **{"package.json": "{}\n"})
 
     class Muette(FilFactice):
-        def demander(self, methode: str, chemin: str, **reglages: Any) -> Reponse:
-            raise AssertionError(f"le rejeu n'appelle aucune API : {chemin}")
+        def request(self, method: str, path: str, **reglages: Any) -> Response:
+            raise AssertionError(f"le rejeu n'appelle aucune API : {path}")
 
     code, _, erreur, rapports = _main(
         tmp_path,
@@ -2031,28 +2029,28 @@ class FilLong(FilFactice):
         self.extinctions = 0
         self.reponses_aux_agents: list[str] = []
 
-    def demander(
+    def request(
         self,
-        methode: str,
-        chemin: str,
+        method: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
-        delai_s: float | None = None,
-    ) -> Reponse:
-        if chemin == "/api/executions":
+        timeout_s: float | None = None,
+    ) -> Response:
+        if path == "/api/executions":
             vol = [] if self.eteint and not self.repris else [{"run_id": "run-1"}]
             vol += [{"run_id": autre} for autre in self.autres_runs]
-            return Reponse(200, [{**r, "statut": EXECUTION_EN_COURS} for r in vol])
-        if chemin == "/api/extinction":
+            return Response(200, [{**r, "statut": EXECUTION_EN_COURS} for r in vol])
+        if path == "/api/extinction":
             self.extinctions += 1
             self.eteint = True
-            return Reponse(200, {"runs": [{"run_id": "run-1"}]})
-        if chemin == "/api/executions/run-1/reprendre":
+            return Response(200, {"runs": [{"run_id": "run-1"}]})
+        if path == "/api/executions/run-1/reprendre":
             assert self.eteint, "« Reprendre » ne vient qu'après l'extinction"
             self.repris = True
-            return Reponse(200, {"run_id": "run-1", "statut": EXECUTION_EN_COURS})
-        if chemin == "/api/questions":
+            return Response(200, {"run_id": "run-1", "statut": EXECUTION_EN_COURS})
+        if path == "/api/questions":
             repondue = bool(self.reponses_aux_agents)
             question = {
                 "question_id": "q-1",
@@ -2062,11 +2060,11 @@ class FilLong(FilFactice):
                 "question": "Le tarif famille couvre-t-il les enfants ?",
                 "statut": "repondue" if repondue else "en_attente",
             }
-            return Reponse(200, [question])
-        if chemin == "/api/questions/q-1/reponse":
-            self.reponses_aux_agents.append(str((corps or {}).get("reponse")))
-            return Reponse(200, {})
-        return super().demander(methode, chemin, corps=corps, params=params, delai_s=delai_s)
+            return Response(200, [question])
+        if path == "/api/questions/q-1/reponse":
+            self.reponses_aux_agents.append(str((body or {}).get("reponse")))
+            return Response(200, {})
+        return super().request(method, path, body=body, params=params, timeout_s=timeout_s)
 
     def _run(self) -> dict[str, Any]:
         if self.repris:
@@ -2102,8 +2100,8 @@ def _maestro_long(
         objectif,
         rang=1,
         client=cmp.ClientCompteur(fil),
-        atelier=Atelier(tmp_path / "atelier"),
-        juge=JugeModele(),
+        atelier=Workshop(tmp_path / "atelier"),
+        juge=ModelJudge(),
         journal=Journal(),
         delai_s=delai_s,
         horloge=horloge,
@@ -2125,7 +2123,7 @@ def test_maestro_passe_la_nuit_eteint_puis_reprend_son_run(tmp_path: Path) -> No
     assert passage.gestes is not None and passage.gestes.count(cmp.GESTE_REPRISE) == 1
     # La nuit n'entre pas dans la durée active.
     assert passage.nuit_s == pytest.approx(45.0)
-    libelles = [etape.libelle for etape in passage.etapes]
+    libelles = [etape.label for etape in passage.etapes]
     assert libelles.index("fin du jour") < libelles.index("le soir : Maestro éteint")
     assert libelles.index("le lendemain : run repris") < libelles.index("run soldé")
 
@@ -2135,7 +2133,7 @@ def test_maestro_fait_repondre_la_personne_aux_questions_des_agents(tmp_path: Pa
     # Une question, une réponse — sa feuille —, et une fois répondue, elle ne revient pas.
     assert fil.reponses_aux_agents == [objectif.reponse_de_la_personne]
     assert passage.gestes is not None and passage.gestes.count(cmp.GESTE_REPONSE) == 1
-    assert any(e.libelle.startswith("question d'un agent") for e in passage.etapes)
+    assert any(e.label.startswith("question d'un agent") for e in passage.etapes)
 
 
 def test_un_jour_plus_long_que_le_passage_ne_passe_pas_de_nuit(tmp_path: Path) -> None:
@@ -2200,15 +2198,15 @@ class LecteurDeFin(LecteurFactice):
         super().__init__()
         self._lent_s = lent_s
 
-    def juger(self, systeme: str, prompt: str) -> Avis:
+    def judge(self, systeme: str, prompt: str) -> Opinion:
         report_usage(StepUsage(calls=1, output_tokens=10, cost_usd=100.0))
         if self._lent_s:
             time.sleep(self._lent_s)
         if systeme == cmp.SYSTEME_ATTEND:
-            return Avis(nomme="[QUESTION]" in prompt, pourquoi="lu")
+            return Opinion(affirmed="[QUESTION]" in prompt, why="lu")
         if systeme == cmp.SYSTEME_TERMINE:
-            return Avis(nomme="[FINI]" in prompt, pourquoi="lu")
-        return super().juger(systeme, prompt)
+            return Opinion(affirmed="[FINI]" in prompt, why="lu")
+        return super().judge(systeme, prompt)
 
 
 def _seul_long(
@@ -2219,7 +2217,7 @@ def _seul_long(
     passage = cmp.jouer_seul(
         objectif,
         rang=1,
-        atelier=Atelier(tmp_path / "atelier"),
+        atelier=Workshop(tmp_path / "atelier"),
         fournisseur=fournisseur,
         modele="claude-opus-5-5",
         journal=Journal(),
@@ -2301,7 +2299,7 @@ def test_une_session_fermee_le_soir_laisse_un_cout_plancher(tmp_path: Path) -> N
     passage = cmp.jouer_seul(
         replace(cmp.charger_objectif("club-season"), jour_s=0.3),
         rang=1,
-        atelier=Atelier(tmp_path / "atelier"),
+        atelier=Workshop(tmp_path / "atelier"),
         fournisseur=fournisseur,
         modele="claude-opus-5-5",
         journal=Journal(),
@@ -2355,10 +2353,11 @@ def test_une_session_qui_finit_dans_la_journee_ne_passe_pas_de_nuit(tmp_path: Pa
     assert passage.nuit == "" and passage.nuit_s is None
 
 
-def _couverture(*etats: str) -> cv.Couverture:
-    return cv.Couverture(
+def _couverture(*etats: str) -> cv.CriteriaCoverage:
+    return cv.CriteriaCoverage(
         verdicts=tuple(
-            cv.Verdict(rang, f"critère {rang}", etat) for rang, etat in enumerate(etats, start=1)
+            cv.CriterionVerdict(rang, f"critère {rang}", etat)
+            for rang, etat in enumerate(etats, start=1)
         )
     )
 
@@ -2368,16 +2367,16 @@ def test_d_un_trait_se_juge_sur_la_premiere_session_et_les_criteres() -> None:
     coupee = cmp.Tour(1, cmp.GESTE_MESSAGE, cmp.FIN_NUIT)
     en_chemin = cmp.Tour(1, cmp.GESTE_MESSAGE, cmp.FIN_RENDUE, cmp.LECTURE_EN_CHEMIN)
 
-    def passage(tour: cmp.Tour, couverture: cv.Couverture | None) -> cmp.Passage:
+    def passage(tour: cmp.Tour, couverture: cv.CriteriaCoverage | None) -> cmp.Passage:
         return _passage(cmp.COTE_SEUL, 1, tours=(tour,), couverture=couverture)
 
-    tenus = _couverture(cv.TENU, cv.TENU)
+    tenus = _couverture(cv.MET, cv.MET)
     assert passage(rendue, tenus).d_un_trait is True
-    assert passage(rendue, _couverture(cv.TENU, cv.MANQUE)).d_un_trait is False
+    assert passage(rendue, _couverture(cv.MET, cv.MISSED)).d_un_trait is False
     assert passage(coupee, tenus).d_un_trait is False
     assert passage(en_chemin, tenus).d_un_trait is False
     # Un critère que le juge n'a pas tranché ne fait pas dire « oui ».
-    assert passage(rendue, _couverture(cv.TENU, cv.NON_JUGE)).d_un_trait is None
+    assert passage(rendue, _couverture(cv.MET, cv.UNJUDGED)).d_un_trait is None
     assert passage(rendue, None).d_un_trait is None
     assert _passage(cmp.COTE_MAESTRO, 1).d_un_trait is None
 
@@ -2387,30 +2386,30 @@ def test_d_un_trait_se_juge_sur_la_premiere_session_et_les_criteres() -> None:
     [
         (
             cmp.Tour(1, cmp.GESTE_MESSAGE, cmp.FIN_NUIT, duree_s=1800.0),
-            (cv.TENU, cv.TENU),
+            (cv.MET, cv.MET),
             "non — la première session a été fermée le soir en plein travail, après 30 min 00 s"
             " : elle n'avait pas fini à la fin du premier jour : le projet dépasse une session",
         ),
         (
             cmp.Tour(1, cmp.GESTE_MESSAGE, cmp.FIN_RENDUE, cmp.LECTURE_EN_CHEMIN, duree_s=900.0),
-            (cv.TENU, cv.TENU),
+            (cv.MET, cv.MET),
             "non — la première session a rendu la main avant la fin, après 15 min 00 s, sans "
             "dire le projet terminé : le projet dépasse une session",
         ),
         (
             cmp.Tour(1, cmp.GESTE_MESSAGE, cmp.FIN_RENDUE, cmp.LECTURE_QUESTION, duree_s=60.0),
-            (cv.TENU, cv.TENU),
+            (cv.MET, cv.MET),
             "non — la première session a rendu la main sur une question, après 1 min 00 s",
         ),
         (
             cmp.Tour(1, cmp.GESTE_MESSAGE, cmp.FIN_RENDUE, cmp.LECTURE_TERMINE, duree_s=1200.0),
-            (cv.TENU, cv.MANQUE, cv.TENU),
+            (cv.MET, cv.MISSED, cv.MET),
             "non — la première session l'a dit terminé après 20 min 00 s, mais le livrable ne "
             "tient que 2 critère(s) sur 3 : le projet dépasse une session",
         ),
         (
             cmp.Tour(1, cmp.GESTE_MESSAGE, cmp.FIN_ECHEC, duree_s=5.0),
-            (cv.TENU,),
+            (cv.MET,),
             "non — la première session a échoué (voir le motif) : ce passage ne dit pas si le "
             "projet dépasse une session",
         ),
@@ -2439,8 +2438,8 @@ def test_une_fin_illisible_se_lit_en_chemin() -> None:
     """Un juge qui s'abstient ne vaut pas un « oui » : la personne relance."""
 
     class Muet(LecteurFactice):
-        def juger(self, systeme: str, prompt: str) -> Avis:
-            return Avis(nomme=True, pourquoi="hors contrat", lisible=False)
+        def judge(self, systeme: str, prompt: str) -> Opinion:
+            return Opinion(affirmed=True, why="hors contrat", readable=False)
 
     assert cmp.lire_la_fin(Muet(), "[FINI]") == cmp.LECTURE_EN_CHEMIN
 
@@ -2457,15 +2456,15 @@ def test_les_verdicts_se_lisent_ligne_par_ligne_et_la_derniere_l_emporte() -> No
         "- C2 : manque — aucune recherche par nom\n"
         "C4: tenu — tarifs.py\n"
     )
-    couverture = cv.couverture_depuis(brut, ["fiche", "recherche", "liste", "tarifs"])
-    assert [(v.cle, v.etat) for v in couverture.verdicts] == [
-        ("C1", cv.TENU),
-        ("C2", cv.MANQUE),
-        ("C3", cv.NON_JUGE),
-        ("C4", cv.TENU),
+    couverture = cv.coverage_from(brut, ["fiche", "recherche", "liste", "tarifs"])
+    assert [(v.key, v.state) for v in couverture.verdicts] == [
+        ("C1", cv.MET),
+        ("C2", cv.MISSED),
+        ("C3", cv.UNJUDGED),
+        ("C4", cv.MET),
     ]
-    assert couverture.verdicts[0].piece == "app/adherents.py crée et modifie la fiche"
-    assert (couverture.tenus, couverture.juges) == (2, 3)
+    assert couverture.verdicts[0].evidence == "app/adherents.py crée et modifie la fiche"
+    assert (couverture.met_count, couverture.judged_count) == (2, 3)
     assert not couverture.complete
 
 
@@ -2477,27 +2476,27 @@ def test_le_juge_des_criteres_lit_le_clone_en_lecture_seule(tmp_path: Path) -> N
             return "C1: tenu — a.py\nC2: manqué — rien"
 
     fournisseur = Juge()
-    juge = cv.JugeCouvertureModele(fournisseur, modele="claude-opus-5-5")
-    couverture = juge.couvrir(tmp_path, ["fiche", "recherche"])
+    juge = cv.ModelCoverageJudge(fournisseur, model="claude-opus-5-5")
+    couverture = juge.cover(tmp_path, ["fiche", "recherche"])
 
     (appel,) = fournisseur.appels
     assert Path(appel["workspace"]) == tmp_path
-    assert tuple(appel["tools"]) == cv.OUTILS_DU_JUGE
-    assert not {"Write", "Edit", "Bash"} & set(cv.OUTILS_DU_JUGE)
-    assert appel["system_prompt"] == cv.SYSTEME_COUVERTURE
+    assert tuple(appel["tools"]) == cv.JUDGE_TOOLS
+    assert not {"Write", "Edit", "Bash"} & set(cv.JUDGE_TOOLS)
+    assert appel["system_prompt"] == cv.COVERAGE_SYSTEM
     assert "C1. fiche" in appel["prompt"] and "C2. recherche" in appel["prompt"]
-    assert (couverture.tenus, couverture.juges) == (1, 2)
-    assert couverture.cout_usd == pytest.approx(1.25)
+    assert (couverture.met_count, couverture.judged_count) == (1, 2)
+    assert couverture.cost_usd == pytest.approx(1.25)
 
 
 def test_un_juge_des_criteres_injoignable_ne_juge_aucun_critere(tmp_path: Path) -> None:
-    juge = cv.JugeCouvertureModele(
+    juge = cv.ModelCoverageJudge(
         FournisseurFactice(leve=RuntimeError("quota")),
-        modele="claude-opus-5-5",
+        model="claude-opus-5-5",
     )
-    couverture = juge.couvrir(tmp_path, ["fiche", "recherche"])
-    assert couverture.juges == 0 and couverture.tenus == 0
-    assert "juge injoignable" in couverture.motif
+    couverture = juge.cover(tmp_path, ["fiche", "recherche"])
+    assert couverture.judged_count == 0 and couverture.met_count == 0
+    assert "juge injoignable" in couverture.reason
 
 
 class JugeDeCriteres:
@@ -2507,12 +2506,12 @@ class JugeDeCriteres:
         self._etats = etats
         self.lus: list[Path] = []
 
-    def couvrir(self, depot: Path, criteres: Any) -> cv.Couverture:
+    def cover(self, depot: Path, criteres: Any) -> cv.CriteriaCoverage:
         self.lus.append(depot)
-        etats = list(self._etats) + [cv.MANQUE] * (len(criteres) - len(self._etats))
-        return cv.Couverture(
+        etats = list(self._etats) + [cv.MISSED] * (len(criteres) - len(self._etats))
+        return cv.CriteriaCoverage(
             verdicts=tuple(
-                cv.Verdict(rang, critere, etat)
+                cv.CriterionVerdict(rang, critere, etat)
                 for rang, (critere, etat) in enumerate(zip(criteres, etats, strict=True), start=1)
             )
         )
@@ -2553,7 +2552,7 @@ def test_un_dossier_non_versionne_se_rejoue_moins_ce_qu_il_ignore(tmp_path: Path
 @AVEC_GIT
 def test_les_criteres_se_jugent_sur_le_clone_et_entrent_au_rapport(tmp_path: Path) -> None:
     objectif = cmp.charger_objectif("club")
-    juge = JugeDeCriteres(cv.TENU, cv.TENU, cv.MANQUE)
+    juge = JugeDeCriteres(cv.MET, cv.MET, cv.MISSED)
 
     def livrer(etabli: Path) -> None:
         (etabli / "app.py").write_text("print('club')\n", encoding="utf-8")

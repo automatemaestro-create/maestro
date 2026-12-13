@@ -66,7 +66,7 @@ from harnais_forge import (
     monte_depot,
 )
 
-from maestro.scenarios import etat, exercice
+from maestro.scenarios import bench_state, exercice
 
 pytestmark = [
     pytest.mark.skipif(BASH is None, reason="bash introuvable"),
@@ -879,11 +879,15 @@ def test_les_captures_rouvrent_l_etat_du_dernier_exercice_sauve() -> None:
     (le même geste), et le banc qu'il faut arrêter avant les captures est arrêté par le geste que
     `etat` nomme dans son refus.
     """
-    assert exercice.GESTE_ROUVRIR == etat.GESTE_ROUVRIR, "l'outil ne sauve plus ce que 5a rouvre"
+    assert exercice.GESTE_ROUVRIR == bench_state.REOPEN_ACTION, (
+        "l'outil ne sauve plus ce que 5a rouvre"
+    )
     texte = prose(BILAN)
     assert "**L'ordre de jeu**, sur un jalon produit : **5c d'abord**, puis 5a, puis 5b" in texte
     assert "L'état du **dernier** exercice sauvé est celui que 5a rouvre" in texte
-    assert f"(`{etat.GESTE_ARRETER}`)" in texte, "le geste qui libère le banc avant les captures"
+    assert f"(`{bench_state.STOP_ACTION}`)" in texte, (
+        "le geste qui libère le banc avant les captures"
+    )
     section = etape_5c()
     assert f"`{exercice.GESTE_STACK}`" in section, "la stack que l'outil exige pour jouer"
     assert "--no-browser" in exercice.GESTE_STACK, "fermer la fenêtre couperait la stack"

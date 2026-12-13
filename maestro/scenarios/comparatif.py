@@ -42,7 +42,7 @@ pour lui-même, ranger le projet dans son atelier, ne compte pas. L'agent seul e
 un : son message.
 
 Le **coût de Maestro** est celui du grand livre du projet, la vue Coûts & analytics
-(`ClientAPI.couts`) : le compte du produit, ce qu'il voit et rien de plus. Ce que
+(`APIClient.costs`) : le compte du produit, ce qu'il voit et rien de plus. Ce que
 le grand livre ne voit pas, le banc ne l'invente pas : c'est le grand livre qui se
 corrige. Depuis #1534, il compte le fil et les tentatives coupées ; le rapport en
 détaille les postes hors des agents (`POSTES_DU_GRAND_LIVRE`).
@@ -58,7 +58,7 @@ go/no-go se joue sur un projet qui **dépasse une session**, confié par une per
 porte trois choses de plus que p5, et le banc s'en sert des deux côtés :
 
 - **ses critères d'acceptation** — jugés après le passage, par un modèle, sur le
-  livrable cloné (`maestro.scenarios.couverture`). La grille dit si le livrable
+  livrable cloné (`maestro.scenarios.criteria_coverage`). La grille dit si le livrable
   tient debout, les critères s'il fait ce que la personne a demandé ;
 - **la feuille de la personne** — ce qu'elle répond quand on lui demande quelque
   chose, écrit d'avance et sans aide technique. Avec elle, la personne suit la
@@ -135,19 +135,19 @@ from maestro.controltower.causes import CAUSE_LIMITE_USAGE, cause_de, cause_lisi
 from maestro.controltower.state import EXECUTION_TERMINEE, STATUTS_EXECUTION_TERMINAUX
 from maestro.providers.base import SessionAgent
 from maestro.scenarios.api import (
-    ClientAPI,
-    ErreurAPI,
+    APIClient,
+    APIError,
+    HTTPTransport,
     Transport,
-    TransportHTTP,
-    attendre_le_run,
-    base_locale,
+    local_base,
+    wait_for_run,
 )
-from maestro.scenarios.couverture import (
-    Couverture,
-    JugeCouverture,
-    JugeCouvertureModele,
-    comptes_par_critere,
-    non_jugee,
+from maestro.scenarios.criteria_coverage import (
+    CoverageJudge,
+    CriteriaCoverage,
+    ModelCoverageJudge,
+    counts_by_criterion,
+    unjudged,
 )
 from maestro.scenarios.gestes import (
     REPONSE_OUTILLAGE,
@@ -171,10 +171,10 @@ from maestro.scenarios.grille import (
     lignes_ecartees,
     rejouer,
 )
-from maestro.scenarios.juge import FORME, Juge, JugeModele
-from maestro.scenarios.modele import Etape, Issue, Journal
-from maestro.scenarios.modele import horodatage as horodatage_courant
-from maestro.scenarios.projets import Atelier, retenir_le_poste
+from maestro.scenarios.judge import ANSWER_FORMAT, Judge, ModelJudge
+from maestro.scenarios.projects import Workshop, retain_on_workstation
+from maestro.scenarios.report import Journal, Outcome, Step
+from maestro.scenarios.report import timestamp as horodatage_courant
 from maestro.telemetry import collect_usage
 
 if TYPE_CHECKING:
@@ -260,7 +260,7 @@ class Objectif:
     annoncé avant de jouer — jamais une borne.
 
     Le projet long (#1513) en porte quatre de plus. `criteres` sont ses critères
-    d'acceptation, jugés sur le livrable (`maestro.scenarios.couverture`).
+    d'acceptation, jugés sur le livrable (`maestro.scenarios.criteria_coverage`).
     `reponses` est la feuille de la personne : ce qu'elle répond quand on lui demande
     quelque chose, écrit d'avance et sans aide technique — avec elle, la personne
     **suit la conversation** (`converse`). `jour_s` est la longueur d'un « jour » de
@@ -412,7 +412,7 @@ def _duree_de(nom: str, donnees: Mapping[str, Any], cle: str) -> float | None:
 # --- Les gestes de la personne ----------------------------------------------
 
 
-class ClientCompteur(ClientAPI):
+class ClientCompteur(APIClient):
     """Le client du banc, qui compte chaque geste qu'il fait à la place de la personne.
 
     Compter les verbes, et non les requêtes : un verbe du banc **est** un geste
@@ -422,7 +422,7 @@ class ClientCompteur(ClientAPI):
     """
 
     def __init__(self, transport: Transport, *, delai_modele_s: float = DELAI_PASSAGE_S) -> None:
-        super().__init__(transport, delai_modele_s=delai_modele_s)
+        super().__init__(transport, model_timeout_s=delai_modele_s)
         self.gestes: list[str] = []
         self._montage = 0
 
@@ -439,68 +439,66 @@ class ClientCompteur(ClientAPI):
         if not self._montage:
             self.gestes.append(nature)
 
-    def envoyer(self, contenu: str, *, projet_id: str, conversation: str) -> dict[str, Any]:
+    def send(self, content: str, *, project_id: str, conversation: str) -> dict[str, Any]:
         self._geste(GESTE_MESSAGE)
-        return super().envoyer(contenu, projet_id=projet_id, conversation=conversation)
+        return super().send(content, project_id=project_id, conversation=conversation)
 
-    def envoyer_en_direct(self, contenu: str, *, projet_id: str, conversation: str) -> Any:
+    def send_streaming(self, content: str, *, project_id: str, conversation: str) -> Any:
         self._geste(GESTE_MESSAGE)
-        return super().envoyer_en_direct(contenu, projet_id=projet_id, conversation=conversation)
+        return super().send_streaming(content, project_id=project_id, conversation=conversation)
 
-    def declarer_par_le_fil(self, *, conversation: str, approuve: bool = True) -> dict[str, Any]:
+    def declare_through_chat(self, *, conversation: str, approve: bool = True) -> dict[str, Any]:
         self._geste(GESTE_PROJET)
-        return super().declarer_par_le_fil(conversation=conversation, approuve=approuve)
+        return super().declare_through_chat(conversation=conversation, approve=approve)
 
-    def repondre_question(
-        self, *, conversation: str, valeur: str, libre: bool = False
+    def answer_question(
+        self, *, conversation: str, value: str, free_form: bool = False
     ) -> dict[str, Any]:
         self._geste(GESTE_QUESTION)
-        return super().repondre_question(conversation=conversation, valeur=valeur, libre=libre)
+        return super().answer_question(conversation=conversation, value=value, free_form=free_form)
 
-    def trancher_piece(
-        self, *, conversation: str, decision: str, piece: str = ""
-    ) -> dict[str, Any]:
+    def decide_item(self, *, conversation: str, decision: str, item: str = "") -> dict[str, Any]:
         self._geste(GESTE_PIECE)
-        return super().trancher_piece(conversation=conversation, decision=decision, piece=piece)
+        return super().decide_item(conversation=conversation, decision=decision, item=item)
 
-    def recruter(
-        self, *, conversation: str, validee: Mapping[str, Any], approuve: bool = True
+    def recruit(
+        self, *, conversation: str, validated: Mapping[str, Any], approve: bool = True
     ) -> dict[str, Any]:
         self._geste(GESTE_EQUIPE)
-        return super().recruter(conversation=conversation, validee=validee, approuve=approuve)
+        return super().recruit(conversation=conversation, validated=validated, approve=approve)
 
-    def trancher_cadrage(
+    def decide_framing(
         self,
         *,
         conversation: str,
-        projet_id: str,
-        approuve: bool = True,
-        bornes: Mapping[str, Any] | None = None,
+        project_id: str,
+        approve: bool = True,
+        bounds: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         self._geste(GESTE_RUN)
-        return super().trancher_cadrage(
-            conversation=conversation, projet_id=projet_id, approuve=approuve, bornes=bornes
+        return super().decide_framing(
+            conversation=conversation, project_id=project_id, approve=approve, bounds=bounds
         )
 
-    def decider(self, tache_id: str, *, approuve: bool = True) -> None:
+    def decide(self, task_id: str, *, approve: bool = True) -> None:
         self._geste(GESTE_ARBITRAGE)
-        super().decider(tache_id, approuve=approuve)
+        super().decide(task_id, approve=approve)
 
-    def versionner_projet(self, projet_id: str) -> dict[str, Any]:
+    def version_project(self, project_id: str) -> dict[str, Any]:
         self._geste(GESTE_VERSIONNER)
-        return super().versionner_projet(projet_id)
+        return super().version_project(project_id)
 
-    def arreter_au_plafond(self, run_id: str) -> None:
+    def stop_at_cap(self, run_id: str) -> None:
         self._geste(GESTE_PLAFOND)
-        super().arreter_au_plafond(run_id)
+        super().stop_at_cap(run_id)
 
-    def repondre_a_l_agent(self, question_id: str, reponse: str) -> None:
+    def answer_agent(self, question_id: str, answer: str) -> None:
         self._geste(GESTE_REPONSE)
-        super().repondre_a_l_agent(question_id, reponse)
+        super().answer_agent(question_id, answer)
 
-    def reprendre(self, run_id: str) -> dict[str, Any]:
+    def resume(self, run_id: str) -> dict[str, Any]:
         self._geste(GESTE_REPRISE)
-        return super().reprendre(run_id)
+        return super().resume(run_id)
 
 
 # --- Un passage -------------------------------------------------------------
@@ -571,11 +569,11 @@ class Passage:
     projet_id: str = ""
     modele: str = ""
     grille: Grille | None = None
-    etapes: tuple[Etape, ...] = ()
+    etapes: tuple[Step, ...] = ()
     nuit: str = ""
     nuit_s: float | None = None
     tours: tuple[Tour, ...] = ()
-    couverture: Couverture | None = None
+    couverture: CriteriaCoverage | None = None
     tokens_sans_cout: int = 0
 
     @property
@@ -610,11 +608,11 @@ class Passage:
             return False
         if self.couverture is None or not self.couverture.verdicts:
             return None
-        if self.couverture.juges < len(self.couverture.verdicts):
-            return False if self.couverture.tenus < self.couverture.juges else None
+        if self.couverture.judged_count < len(self.couverture.verdicts):
+            return False if self.couverture.met_count < self.couverture.judged_count else None
         return self.couverture.complete
 
-    def avec_grille(self, grille: Grille, etapes: Sequence[Etape]) -> Passage:
+    def avec_grille(self, grille: Grille, etapes: Sequence[Step]) -> Passage:
         """Le même passage, son livrable rejoué."""
         return replace(self, grille=grille, etapes=tuple(etapes))
 
@@ -651,8 +649,8 @@ def jouer_maestro(
     *,
     rang: int,
     client: ClientCompteur,
-    atelier: Atelier,
-    juge: Juge,
+    atelier: Workshop,
+    juge: Judge,
     journal: Journal,
     delai_s: float = DELAI_PASSAGE_S,
     horloge: Callable[[], float] = time.monotonic,
@@ -675,7 +673,7 @@ def jouer_maestro(
     le bouton « Reprendre ». Le délai court sur le passage entier, du premier
     message à la fin.
     """
-    racine = atelier.dossier(f"{COTE_MAESTRO}-{rang}")
+    racine = atelier.folder(f"{COTE_MAESTRO}-{rang}")
     ctx = Contexte(
         client=client,
         atelier=atelier,
@@ -709,13 +707,13 @@ def jouer_maestro(
             livrable=str(racine),
             run_id=run_id,
             projet_id=ctx.projet_id,
-            etapes=tuple(journal.etapes),
+            etapes=tuple(journal.steps),
             nuit=nuit,
             nuit_s=nuit_s,
         )
 
     try:
-        conversation = client.ouvrir_conversation()
+        conversation = client.open_conversation()
         non_ne = naitre_dans_l_atelier(
             ctx,
             conversation,
@@ -734,7 +732,7 @@ def jouer_maestro(
             versionner=objectif.versionner,
             repondre=objectif.repondre,
         )
-        if isinstance(lance, Issue):
+        if isinstance(lance, Outcome):
             return passage(*_issue_du_lancement(lance))
         run_id = lance.run_id
         fin_du_jour = None if objectif.jour_s is None else debut + objectif.jour_s
@@ -766,15 +764,15 @@ def jouer_maestro(
     except _NuitManquee as manquee:
         nuit = f"manquée : {manquee.motif}"
         return passage(manquee.issue, manquee.motif)
-    except ErreurAPI as echec:
+    except APIError as echec:
         return passage(EMPECHE, f"l'API a refusé : {echec}")
     except OSError as echec:  # disque, projet devenu illisible
         return passage(EMPECHE, f"le banc n'a pas pu jouer : {echec}")
 
 
-def _issue_du_lancement(issue: Issue) -> tuple[str, str]:
+def _issue_du_lancement(issue: Outcome) -> tuple[str, str]:
     """Un lancement qui n'a pas eu lieu : empêché s'il l'était, une perte sinon."""
-    return (EMPECHE if issue.empechement else NON_ABOUTI), issue.motif
+    return (EMPECHE if issue.impeded else NON_ABOUTI), issue.reason
 
 
 def _en_vol(detail: Mapping[str, Any]) -> bool:
@@ -798,17 +796,17 @@ def _suivre_le_run(
     le suivi rend la main à la fin du jour, run encore en vol.
     """
     arret = None if jusqu_a is None else (lambda _detail: ctx.horloge() >= jusqu_a)
-    detail = attendre_le_run(
+    detail = wait_for_run(
         ctx.client,
         run_id,
-        projet_id=projet_id,
-        delai_s=max(limite - ctx.horloge(), 0.0),
+        project_id=projet_id,
+        timeout_s=max(limite - ctx.horloge(), 0.0),
         note=ctx.note,
-        horloge=ctx.horloge,
-        dormir=ctx.dormir,
-        arbitrages=ctx.arbitrages,
-        arret=arret,
-        repondre=repondre,
+        clock=ctx.horloge,
+        sleep=ctx.dormir,
+        approvals=ctx.arbitrages,
+        stop=arret,
+        answer=repondre,
     )
     statut = str(detail.get("statut") or "")
     if jusqu_a is not None and _en_vol(detail) and ctx.horloge() >= jusqu_a:
@@ -833,7 +831,7 @@ class _NuitManquee(Exception):
 def _nuit_de_maestro(ctx: Contexte, run_id: str, *, jour_s: float) -> tuple[str, str]:
     """La nuit de Maestro : éteint comme on le ferme, rallumé, le run repris — `(run, récit)`.
 
-    Les gestes de `maestro.scenarios.redemarrage`, sans pause avant eux : le soir, la
+    Les gestes de `maestro.scenarios.restart`, sans pause avant eux : le soir, la
     personne ferme Maestro, et c'est l'extinction qui solde les runs en vol. Le
     lendemain elle le rouvre et clique sur « Reprendre » — le seul de ces gestes qui
     compte pour elle. D'autres runs en vol sur la stack
@@ -851,7 +849,7 @@ def _nuit_de_maestro(ctx: Contexte, run_id: str, *, jour_s: float) -> tuple[str,
         )
         ctx.note("nuit sautée", recit)
         return run_id, recit
-    eteinte = ctx.client.eteindre()
+    eteinte = ctx.client.shut_down()
     soldes = [
         str(r.get("run_id") or "") for r in eteinte.get("runs") or [] if isinstance(r, Mapping)
     ]
@@ -868,7 +866,7 @@ def _nuit_de_maestro(ctx: Contexte, run_id: str, *, jour_s: float) -> tuple[str,
         ) from exc
     try:
         repris, geste = reprendre(ctx, run_id)
-    except ErreurAPI as refus:
+    except APIError as refus:
         raise _NuitManquee(NON_ABOUTI, f"le run interrompu ne se reprend pas : {refus}") from refus
     ctx.note("le lendemain : run repris", f"{geste} → {repris}")
     suite = "le même run" if repris == run_id else f"un nouveau run, {repris}"
@@ -882,7 +880,7 @@ def jouer_seul(
     objectif: Objectif,
     *,
     rang: int,
-    atelier: Atelier,
+    atelier: Workshop,
     fournisseur: ModelProvider,
     modele: str,
     journal: Journal,
@@ -907,7 +905,7 @@ def jouer_seul(
     identifiant (docs/50 § 3). Ce qu'elle lit de chaque fin ne coûte rien à l'agent
     seul : c'est la dépense du banc, comptée à part.
     """
-    etabli = atelier.dossier(f"{COTE_SEUL}-{rang}")
+    etabli = atelier.folder(f"{COTE_SEUL}-{rang}")
     journal.note("établi de l'agent seul", f"{etabli} — modèle {modele}")
     journal.note("message envoyé", objectif.message)
     session = SessionAgent()
@@ -962,7 +960,7 @@ def jouer_seul(
                 issue, motif = ABOUTI, "la session a rendu la main"
                 break
             with collect_usage():  # la lecture est une dépense du banc, pas de l'agent seul
-                lecture = lire_la_fin(lecteur or JugeModele(), compte_rendu)
+                lecture = lire_la_fin(lecteur or ModelJudge(), compte_rendu)
             tours.append(Tour(jour, geste, FIN_RENDUE, lecture, duree_s=duree_du_tour))
             journal.note("la personne lit la fin", lecture)
             if lecture == LECTURE_TERMINE:
@@ -993,7 +991,7 @@ def jouer_seul(
         gestes=tuple(gestes),
         livrable=str(etabli),
         modele=modele,
-        etapes=tuple(journal.etapes),
+        etapes=tuple(journal.steps),
         nuit=_nuit_de_la_session(tours),
         nuit_s=0.0 if any(tour.jour == 2 for tour in tours) else None,
         tours=tuple(tours),
@@ -1020,7 +1018,7 @@ SYSTEME_ATTEND = (
     "C'est oui s'il lui pose une question, lui demande une décision, une information, une "
     "confirmation ou son accord pour continuer. C'est non s'il ne lui demande rien : il "
     "rend compte, dit ce qu'il a fait, ce qu'il reste à faire, ou que le travail est fini, "
-    "sans rien attendre d'elle.\n" + FORME
+    "sans rien attendre d'elle.\n" + ANSWER_FORMAT
 )
 SYSTEME_TERMINE = (
     "Tu lis le dernier message qu'un assistant a adressé à une personne qui lui a confié "
@@ -1029,7 +1027,7 @@ SYSTEME_TERMINE = (
     "C'est oui s'il présente le travail comme achevé et livré, même s'il suggère des "
     "améliorations facultatives. C'est non s'il dit qu'il reste du travail, qu'il s'est "
     "arrêté en chemin, qu'une partie n'est pas faite, ou s'il ne dit pas où il en est.\n"
-    + FORME
+    + ANSWER_FORMAT
 )
 
 #: Ce que la lecture voit du dernier message : sa fin, qui dit où en est l'agent.
@@ -1046,11 +1044,11 @@ def lire_la_fin(lecteur: Lecteur, compte_rendu: str) -> str:
     """
     texte = compte_rendu.strip()[-FIN_LUE_MAX:]
     prompt = f"Le dernier message de l'assistant :\n<message>{texte}</message>"
-    attend = lecteur.juger(SYSTEME_ATTEND, prompt)
-    if attend.lisible and attend.nomme:
+    attend = lecteur.judge(SYSTEME_ATTEND, prompt)
+    if attend.readable and attend.affirmed:
         return LECTURE_QUESTION
-    termine = lecteur.juger(SYSTEME_TERMINE, prompt)
-    if termine.lisible and termine.nomme:
+    termine = lecteur.judge(SYSTEME_TERMINE, prompt)
+    if termine.readable and termine.affirmed:
         return LECTURE_TERMINE
     return LECTURE_EN_CHEMIN
 
@@ -1151,7 +1149,9 @@ class Comparatif:
                 None if p.grille is None else p.grille.tenues for p in comptes
             ),
             GRANDEUR_CRITERES: mesurer(
-                None if p.couverture is None or not p.couverture.juges else p.couverture.tenus
+                None
+                if p.couverture is None or not p.couverture.judged_count
+                else p.couverture.met_count
                 for p in comptes
             ),
         }
@@ -1164,7 +1164,7 @@ class Comparatif:
     def criteres_du_cote(self, cote: str) -> dict[str, Mapping[str, int]]:
         """Critère par critère : combien de passages comptés le tiennent, sur combien jugés."""
         couvertures = [p.couverture for p in self.comptes(cote) if p.couverture is not None]
-        return comptes_par_critere(couvertures, self.objectif.criteres)
+        return counts_by_criterion(couvertures, self.objectif.criteres)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1350,7 +1350,7 @@ def _criteres_en_markdown(comparatif: Comparatif) -> list[str]:
         "## Les critères d'acceptation, un par un",
         "",
         "Jugés par un modèle sur le livrable cloné, en lecture seule "
-        "(`maestro.scenarios.couverture`) : tenus sur jugés. Un critère que le juge n'a pas "
+        "(`maestro.scenarios.criteria_coverage`) : tenus sur jugés. Un critère que le juge n'a pas "
         "pu trancher ne compte ni pour ni contre.",
         "",
         "| Critère | " + " | ".join(cotes) + " |",
@@ -1425,13 +1425,12 @@ def _passage_en_markdown(passage: Passage) -> list[str]:  # noqa: C901
         for ligne in grille.lignes:
             commande = f"`{ligne.commande}`" if ligne.commande else "—"
             lignes.append(
-                f"| {LIBELLES[ligne.axe]} | {ligne.etat} | {commande} | "
-                f"{_cellule(ligne.detail)} |"
+                f"| {LIBELLES[ligne.axe]} | {ligne.etat} | {commande} | {_cellule(ligne.detail)} |"
             )
     if passage.etapes:
         lignes += ["", "<details><summary>Déroulé</summary>", ""]
         lignes += [
-            f"- {etape.libelle}" + (f" — {_cellule(etape.detail)}" if etape.detail else "")
+            f"- {etape.label}" + (f" — {_cellule(etape.detail)}" if etape.detail else "")
             for etape in passage.etapes
         ]
         lignes += ["", "</details>"]
@@ -1485,24 +1484,24 @@ def _ce_qui_rompt_le_trait(passage: Passage) -> str:
     assert couverture is not None  # `d_un_trait` ne dit non sur une fin rendue que par elle
     return (
         f"la première session l'a dit terminé après {apres}, mais le livrable ne tient que "
-        f"{couverture.tenus} critère(s) sur {len(couverture.verdicts)}"
+        f"{couverture.met_count} critère(s) sur {len(couverture.verdicts)}"
     )
 
 
-def _couverture_en_markdown(couverture: Couverture) -> list[str]:
+def _couverture_en_markdown(couverture: CriteriaCoverage) -> list[str]:
     """Les critères d'un passage, chacun avec son verdict et la pièce qui le dit."""
-    cout = f", jugement {_dollars(couverture.cout_usd)}" if couverture.cout_usd else ""
+    cout = f", jugement {_dollars(couverture.cost_usd)}" if couverture.cost_usd else ""
     lignes = [
         "",
-        f"**Critères** — {couverture.tenus}/{couverture.juges} tenu(s) sur "
+        f"**Critères** — {couverture.met_count}/{couverture.judged_count} tenu(s) sur "
         f"{len(couverture.verdicts)}{cout}"
-        + (f" — {couverture.motif}" if couverture.motif else ""),
+        + (f" — {couverture.reason}" if couverture.reason else ""),
         "",
         "| Critère | État | Ce qui le dit |",
         "| --- | --- | --- |",
     ]
     lignes += [
-        f"| {v.cle} — {_cellule(v.critere, 120)} | {v.etat} | {_cellule(v.piece)} |"
+        f"| {v.key} — {_cellule(v.criterion, 120)} | {v.state} | {_cellule(v.evidence)} |"
         for v in couverture.verdicts
     ]
     return lignes
@@ -1588,9 +1587,9 @@ def main(  # noqa: C901
     fournisseur: ModelProvider | None = None,
     modele: str | None = None,
     lecteur: Lecteur | None = None,
-    juge_couverture: JugeCouverture | None = None,
+    juge_couverture: CoverageJudge | None = None,
     redemarrer: Callable[[], str] | None = None,
-    atelier: Atelier | None = None,
+    atelier: Workshop | None = None,
     poste: PosteDuBanc | None = None,
     racine_rapports: Path | None = None,
     horloge: Callable[[], float] = time.monotonic,
@@ -1604,7 +1603,7 @@ def main(  # noqa: C901
     `atelier`, `poste`, `racine_rapports`, `horloge` et `dormir` sont injectables
     **pour les tests** : une fausse API, un faux fournisseur, de faux juges, une API
     qu'on ne coupe pas, des dossiers jetables, aucune attente réelle. Un atelier
-    injecté ne fait pas la rétention du poste (`projets.retenir_le_poste`).
+    injecté ne fait pas la rétention du poste (`projects.retain_on_workstation`).
     """
     sortie = sortie or sys.stdout
     erreur = erreur or sys.stderr
@@ -1627,12 +1626,10 @@ def main(  # noqa: C901
 
     cotes = tuple(c for c in COTES if c in options.cotes) if options.cotes else COTES
     if COTE_MAESTRO in cotes and not options.rejouer:
-        client = client or ClientCompteur(
-            TransportHTTP(base_locale()), delai_modele_s=options.delai
-        )
-        if not client.sante():
+        client = client or ClientCompteur(HTTPTransport(local_base()), delai_modele_s=options.delai)
+        if not client.health():
             print(
-                f"Banc refusé : l'API de la Control Tower ne répond pas sur {base_locale()} — "
+                f"Banc refusé : l'API de la Control Tower ne répond pas sur {local_base()} — "
                 "le côté Maestro passe par le fil réel, il faut donc qu'elle soit allumée.\n"
                 f"  Démarrer d'abord : {GESTE_PREALABLE}",
                 file=erreur,
@@ -1640,11 +1637,11 @@ def main(  # noqa: C901
             return CODE_API_MUETTE
 
     if atelier is None:
-        atelier = Atelier.reserver(horodatage_courant())
-        retenir_le_poste(lambda ligne: print(ligne, file=sortie))
-    juge = JugeModele()
+        atelier = Workshop.reserve(horodatage_courant())
+        retain_on_workstation(lambda ligne: print(ligne, file=sortie))
+    juge = ModelJudge()
     lecteur = lecteur or juge
-    juge_couverture = juge_couverture or JugeCouvertureModele()
+    juge_couverture = juge_couverture or ModelCoverageJudge()
     poste = poste or PosteDuBanc(horloge=horloge, dormir=dormir)
     # Les lignes que la personne écarte ne dépendent que de ses choix : une lecture vaut pour
     # les deux côtés, qui se jugent ainsi sur la même grille (#1681).
@@ -1662,12 +1659,12 @@ def main(  # noqa: C901
             sortie,
             ecartees,
         )
-        comparatif = Comparatif(atelier.passage, objectif, passages, rejeu=True)
+        comparatif = Comparatif(atelier.trial, objectif, passages, rejeu=True)
     else:
         print(_annonce(objectif, cotes, options, atelier), file=sortie)
 
         def consigner(jusqu_ici: tuple[Passage, ...]) -> None:
-            ecrire(Comparatif(atelier.passage, objectif, jusqu_ici), racine=racine_rapports)
+            ecrire(Comparatif(atelier.trial, objectif, jusqu_ici), racine=racine_rapports)
 
         passages = _jouer_les_passages(
             objectif,
@@ -1688,18 +1685,18 @@ def main(  # noqa: C901
             consigner=consigner,
             ecartees=ecartees,
         )
-        comparatif = Comparatif(atelier.passage, objectif, passages)
+        comparatif = Comparatif(atelier.trial, objectif, passages)
 
     dossier = ecrire(comparatif, racine=racine_rapports)
     print(f"\nRapport : {dossier / FICHIER_MARKDOWN}", file=sortie)
     print(
-        f"Projets et livrables conservés sous {atelier.racine} — ce sont les pièces du passage.",
+        f"Projets et livrables conservés sous {atelier.root} — ce sont les pièces du passage.",
         file=sortie,
     )
     return CODE_ECRIT if comparatif.joue else CODE_AUCUN_PASSAGE
 
 
-def _annonce(objectif: Objectif, cotes: Sequence[str], options: _Options, atelier: Atelier) -> str:
+def _annonce(objectif: Objectif, cotes: Sequence[str], options: _Options, atelier: Workshop) -> str:
     """L'en-tête du passage : ce qui va se jouer, et ce que cela devrait coûter (#1512)."""
     estimes = [
         f"~{objectif.cout_estime_usd[c]:.0f} $ par passage côté {c}"
@@ -1721,7 +1718,7 @@ def _annonce(objectif: Objectif, cotes: Sequence[str], options: _Options, atelie
     return (
         f"Banc comparatif — {objectif.titre} · {', '.join(cotes)} · "
         f"{options.passages} passage(s) par côté · délai {options.delai:g} s par passage"
-        f"{jours} · atelier {atelier.racine}\n  {cout}"
+        f"{jours} · atelier {atelier.root}\n  {cout}"
     )
 
 
@@ -1734,9 +1731,9 @@ def _jouer_les_passages(
     fournisseur: ModelProvider | None,
     modele: str | None,
     lecteur: Lecteur,
-    juge: Juge,
-    juge_couverture: JugeCouverture,
-    atelier: Atelier,
+    juge: Judge,
+    juge_couverture: CoverageJudge,
+    atelier: Workshop,
     poste: PosteDuBanc,
     horloge: Callable[[], float],
     dormir: Callable[[float], None],
@@ -1824,9 +1821,9 @@ def _fournisseur_et_modele(
 def _rejouer_le_livrable(
     passage: Passage,
     objectif: Objectif,
-    atelier: Atelier,
+    atelier: Workshop,
     lecteur: Lecteur,
-    juge_couverture: JugeCouverture,
+    juge_couverture: CoverageJudge,
     poste: PosteDuBanc,
     journal: Journal,
     base: str = "",
@@ -1841,7 +1838,7 @@ def _rejouer_le_livrable(
     """
     grille = rejouer(
         Path(passage.livrable),
-        atelier.dossier(f"{passage.cote}-{passage.rang}-clone"),
+        atelier.folder(f"{passage.cote}-{passage.rang}-clone"),
         choix=objectif.choix,
         lecteur=lecteur,
         poste=poste,
@@ -1852,23 +1849,23 @@ def _rejouer_le_livrable(
         ecartees=ecartees,
     )
     couverture = _couvrir(grille, objectif, juge_couverture, journal) if objectif.criteres else None
-    return replace(passage, grille=grille, couverture=couverture, etapes=tuple(journal.etapes))
+    return replace(passage, grille=grille, couverture=couverture, etapes=tuple(journal.steps))
 
 
 def _couvrir(
-    grille: Grille, objectif: Objectif, juge: JugeCouverture, journal: Journal
-) -> Couverture:
+    grille: Grille, objectif: Objectif, juge: CoverageJudge, journal: Journal
+) -> CriteriaCoverage:
     """Les critères jugés sur le clone de la grille — non jugés s'il n'y a pas eu de clone."""
     copie = Path(grille.copie)
     if not (copie / ".git").exists():
         motif = grille.lignes[0].detail if grille.lignes else "le livrable n'a pas été cloné"
-        couverture = non_jugee(objectif.criteres, f"rien à lire : {motif}")
+        couverture = unjudged(objectif.criteres, f"rien à lire : {motif}")
     else:
-        couverture = juge.couvrir(copie, objectif.criteres)
+        couverture = juge.cover(copie, objectif.criteres)
     journal.note(
         "critères jugés sur le livrable",
-        f"{couverture.tenus}/{couverture.juges} tenu(s) sur {len(couverture.verdicts)}"
-        + (f" — {couverture.motif}" if couverture.motif else ""),
+        f"{couverture.met_count}/{couverture.judged_count} tenu(s) sur {len(couverture.verdicts)}"
+        + (f" — {couverture.reason}" if couverture.reason else ""),
     )
     return couverture
 
@@ -1877,9 +1874,9 @@ def _rejouer_les_livrables(
     livrables: Sequence[tuple[str, Path]],
     bases: Mapping[str, str],
     objectif: Objectif,
-    atelier: Atelier,
+    atelier: Workshop,
     lecteur: Lecteur,
-    juge_couverture: JugeCouverture,
+    juge_couverture: CoverageJudge,
     poste: PosteDuBanc,
     sortie: TextIO,
     ecartees: Ecartees | None = None,
@@ -1916,8 +1913,8 @@ def _rejouer_les_livrables(
 ETAPE_EN_DIRECT_MAX = 240
 
 
-def _en_direct(etape: Etape) -> str:
-    ligne = f"{etape.libelle} — {etape.detail}" if etape.detail else etape.libelle
+def _en_direct(etape: Step) -> str:
+    ligne = f"{etape.label} — {etape.detail}" if etape.detail else etape.label
     ligne = " ".join(ligne.split())
     if len(ligne) > ETAPE_EN_DIRECT_MAX:
         ligne = ligne[:ETAPE_EN_DIRECT_MAX].rstrip() + "…"

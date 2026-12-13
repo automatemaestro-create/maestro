@@ -27,7 +27,7 @@ journal, annonce les mêmes données et rend `0`.
 copie (`maestro.controltower.donnees.donnees_du_banc`) : son espace et ses
 dépôts, posés sur l'environnement du process avant de servir, donc hérités par
 les hôtes détachés. Avec `--verifier-redis`, c'est ce jeu-là qui est annoncé.
-Rouvrir ou vider ce jeu est l'affaire de `maestro.scenarios.etat`, que le
+Rouvrir ou vider ce jeu est l'affaire de `maestro.scenarios.bench_state`, que le
 lanceur joue entre l'arrêt de l'ancienne session et le démarrage de l'API.
 
 Au démarrage, il **dit dans quel régime l'API sert** (#638) : durci (un jeton
@@ -232,7 +232,7 @@ def consigner_le_pid() -> Path | None:
 
     Variable absente : rien n'est écrit, c'est le cas de tout lancement hors de `start.sh`.
     Elle est héritée par ce que `start.sh` lance, donc aussi par l'API que le banc
-    comparatif rallume après la nuit (`maestro.scenarios.redemarrage`). Un fichier qu'on ne
+    comparatif rallume après la nuit (`maestro.scenarios.restart`). Un fichier qu'on ne
     peut écrire se dit dans le journal et n'empêche pas de servir : l'arrêt dira qu'aucun
     témoin ne la désigne.
     """

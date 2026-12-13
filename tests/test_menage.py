@@ -70,7 +70,7 @@ from maestro.menage import (
 from maestro.projects.model import Project
 from maestro.projects.store import ProjectStore
 from maestro.sandbox.ramassage import FAMILLES_TIERCES, FAMILLES_TIERCES_JETABLES
-from maestro.scenarios.projets import ANCIEN_NOM_ATELIER
+from maestro.scenarios.projects import LEGACY_WORKSHOP_NAME
 
 RACINE_DEPOT = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git")
@@ -172,7 +172,7 @@ def poste(maison: Path, temporaire: Path) -> dict[str, Path]:
         "hote_mort": _dossier(jetable / "maestro-hote-run-1-abcdefgh"),
         "stack": _dossier(jetable / "controltower-8058-3058"),
         "essais": _dossier(maison / "maestro-essais", contenu="x" * 2048),
-        "ancien_banc": _dossier(maison / ANCIEN_NOM_ATELIER),
+        "ancien_banc": _dossier(maison / LEGACY_WORKSHOP_NAME),
         "ancienne_relecture": _dossier(maison / ANCIEN_ATELIER_RELECTURE),
         "demo": _dossier(temporaire / "maestro-chat-demo-abcdefgh"),
         "presentation": _dossier(temporaire / "maestro-presentation"),
@@ -683,7 +683,7 @@ _APPEL_DU_PROFIL = re.compile(
 
 #: Ce qu'un script ou un prompt a le droit de nommer sous le dossier personnel : les deux
 #: racines du profil, et les deux anciens ateliers que leur propriétaire reprend et vide.
-SEGMENTS_ADMIS = frozenset({NOM_PROJETS, NOM_ETAT, ANCIEN_NOM_ATELIER, ANCIEN_ATELIER_RELECTURE})
+SEGMENTS_ADMIS = frozenset({NOM_PROJETS, NOM_ETAT, LEGACY_WORKSHOP_NAME, ANCIEN_ATELIER_RELECTURE})
 
 #: Les autres chemins du profil, chacun avec sa raison : des **lectures** de ce que d'autres
 #: outils y tiennent, jamais une écriture de Maestro. L'inventaire ne peut que décroître.

@@ -127,7 +127,7 @@ Aucun parcours figé ne se rejoue (`--rejouer` est refusé, #1572) : un état ne
 fait par un **exercice** joué sur `--etat-neuf` puis sauvé
 (`.venv/Scripts/python.exe -m maestro.scenarios.exercice … sauver`), **avec le vrai
 modèle** — seulement quand l'état date ou manque. Le détail vit dans docs/40 §5 et
-`maestro/scenarios/etat.py`.
+`maestro/scenarios/bench_state.py`.
 
 Un état que le réel ne sait pas produire **se nomme non couvert** : il ne se
 fabrique pas.

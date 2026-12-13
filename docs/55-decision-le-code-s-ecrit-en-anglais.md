@@ -155,7 +155,9 @@ d'autres paquets importent. Un lot se joue quand aucune branche ouverte ne touch
 | 5 | #1652 — `orchestrator` | 2 033 | ses types sont lus ≈ 3 250 fois hors du paquet |
 | 6 | #1670 — `equipe` | 3 678 | |
 | 7 | #1671 — `projets` | 3 268 | |
-| 8 | #1653 — `scenarios` | 8 338 | |
+| 8 | #1653 — `scenarios`, ses fondations | 3 399 | découpé au démarrage, voir le §11.5 |
+| 8 bis | #1769 — `scenarios` : `gestes`, `grille` | 2 594 | |
+| 8 ter | #1770 — `scenarios` : `exercice`, `comparatif` | 3 147 | en interactif |
 | 9 | #1654 — `outillage` | 10 294 | |
 | 10 | #1655 — `providers` | 6 864 | aucun lot de #1307 en vol |
 | 11 | #1656 — `sandbox` | 7 605 | après #1515 |
@@ -396,4 +398,6 @@ Pour les zones qui restent à découper :
 Sur ce seuil, six lots du tableau du §6 dépassent la taille d'une session : #1653 à #1658,
 de 6 864 à 12 382 lignes. Chacun se rejuge à son démarrage. #1652 l'a été : ses 8 979 lignes et
 les ≈ 3 250 lectures de ses types hors du paquet en ont fait trois lots, un par sous-paquet
-(`orchestrator`, `equipe`, `projets`).
+(`orchestrator`, `equipe`, `projets`). #1653 l'a été aussi : ses 9 140 lignes, en trois couches de dépendances internes, en ont fait
+trois lots en série. Les fondations (`report`, `api`, `judge`, `projects`, `restart`,
+`criteria_coverage`, `bench_state`) passent d'abord, puisque les deux autres lots les importent.

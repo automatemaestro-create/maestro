@@ -16,7 +16,7 @@ répond tient en trois lignes, et ce module en est la seule source :
   (exercices, banc comparatif) et de la relecture visuelle. Seuls ces caches et ces
   ateliers sont vidés, et par **rétention** — les caches des projets vérifiés depuis
   peu (`maestro.sandbox.verification_cache`), les derniers passages des ateliers, qui
-  sont les pièces d'un rouge (`maestro.scenarios.projets.retenir`).
+  sont les pièces d'un rouge (`maestro.scenarios.projects.retain`).
 - `<temp>/maestro/` (`racine_jetable`) — le jetable : ateliers d'hôte, espaces
   des tâches, copies de vérification. Ramassée (`maestro.sandbox.ramassage`).
 

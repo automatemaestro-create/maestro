@@ -194,7 +194,7 @@ un jeu de données à part (`<espace>.banc`, `.maestro/banc/`) qui ne touche ni 
 worktree ni à celles du poste, et **dit son âge**. Il prend l'état que **cette copie** a sauvé ; à
 défaut, le dernier du poste, et il dit alors de quel espace il vient (#1572). Aucun parcours figé
 ne se rejoue : `--rejouer` est refusé, et le refus nomme l'exercice. Le détail est dans
-`maestro/scenarios/etat.py`.
+`maestro/scenarios/bench_state.py`.
 
 **Deux passages ne partagent rien** (#1365). Le dossier des ateliers
 (`~/.maestro/ateliers/scenarios/` depuis #1457, `~/maestro-scenarios/` avant) est celui du poste :
@@ -232,7 +232,7 @@ avec leur passage, gardaient l'ancien atelier au ménage du poste. La rétention
 n'existe plus, retiré à l'instant ou avant ; une déclaration hors des passages n'est jamais touchée.
 Seuls les projets des passages partent, jamais leurs rapports, dans la copie. L'ancien atelier est repris par la même règle, puis retiré quand il ne
 porte plus rien ; ce qui n'y a pas la forme d'un passage est nommé, jamais touché. Le détail est
-dans `maestro/scenarios/projets.py`.
+dans `maestro/scenarios/projects.py`.
 
 **Un même objectif se joue sur Maestro et sur un agent seul, en plusieurs passages** (#1512). C'est
 la mesure du go/no-go de « Maestro fait mieux qu'un agent seul » ([docs/48](./48-decision-produit-pro-exploitable.md),
@@ -376,7 +376,7 @@ n'a pas :
 - **vingt critères d'acceptation**, chacun rattaché à une phrase du message, donc tenables par un
   agent qui ne pose aucune question. Après le passage, un modèle les juge **sur pièces** : un agent
   en lecture seule (lire, chercher, rien d'autre) parcourt le livrable cloné, puis rend une ligne
-  par critère, tenu ou manqué, avec la pièce qui le montre (`maestro/scenarios/couverture.py`). Un
+  par critère, tenu ou manqué, avec la pièce qui le montre (`maestro/scenarios/criteria_coverage.py`). Un
   critère sans ligne lisible est non jugé, et un juge injoignable n'en juge aucun : une abstention
   ne compte ni pour ni contre. La grille dit si le livrable tient debout ; les critères disent s'il
   fait ce que la personne a demandé ;
@@ -684,7 +684,7 @@ ce qui se vérifie :
   tourne, il le met en pause, attend sept secondes (l'écart de p5), puis éteint Maestro. Éteindre,
   c'est la route des gestes d'arrêt (`POST /api/extinction`), puis l'API coupée par
   `start.sh --couper-api`. Le banc la rallume ensuite par la ligne de démarrage de `start.sh`, sur
-  le **même journal** (`maestro.scenarios.redemarrage`). `start.sh` entier rouvrirait l'état du
+  le **même journal** (`maestro.scenarios.restart`). `start.sh` entier rouvrirait l'état du
   dernier passage sauvé, et la reprise se mesurerait sur un autre journal. Le banc reprend enfin le
   run par le geste de l'écran : la reprise là où il en était, sinon le « Reprendre » qu'offre un run
   éteint (la relance).

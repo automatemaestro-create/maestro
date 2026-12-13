@@ -480,7 +480,7 @@ _HORS_INTERFACE = {
     # Le préflight et les gestes de l'état du banc (#1164) : joués par `start.sh`, dont
     # ils remontent la sortie au terminal. Un refus (« rien à rouvrir », « quelque chose
     # vit sur le banc ») n'a de suite que s'il nomme le geste qui débloque.
-    "maestro/scenarios/etat.py": "l'état du banc, joué par le lanceur en terminal",
+    "maestro/scenarios/bench_state.py": "l'état du banc, joué par le lanceur en terminal",
     # Les verbes de l'exercice construit (#1569) : joués geste par geste par une session de
     # développement, en terminal. « Aucune API » ou « état sauvé » n'ont de suite que s'ils
     # nomment le lanceur qui sert la stack du banc, ou celui qui rouvre l'état.

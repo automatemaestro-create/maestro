@@ -1,6 +1,6 @@
 """Un faux serveur Redis **partagé** entre toutes les stacks d'un test (#1164).
 
-Le harnais de `tests/test_espace.py` et de `tests/test_etat_banc.py` — un seul
+Le harnais de `tests/test_espace.py` et de `tests/test_bench_state.py` — un seul
 double de Redis, comme `tests/harnais_forge.py` est le seul double de forge.
 
 Ce qu'il imite, et pourquoi : une **instance** Redis — des listes, des hashes, et

@@ -2515,7 +2515,7 @@ de l'oracle, de la feuille, d'une demande ou d'un motif, voyage **par un fichier
   foi. `sauver` range le verdict déjà rendu. On conclut avant de sauver, ou on sauve une seconde
   fois après avoir conclu, sinon la réouverture annonce « non conclu ».
 
-  L'identifiant de l'exercice est celui de son **atelier** (`Atelier.reserver`), sous l'atelier du
+  L'identifiant de l'exercice est celui de son **atelier** (`Workshop.reserve`), sous l'atelier du
   banc. Ses projets y vivent, et son état sauvé aussi. Rien n'est posé hors du worktree, de l'atelier
   et des racines déclarées (#1454).
 - **La stack est celle du banc de la copie** : `bash scripts/controltower/start.sh --etat-neuf`

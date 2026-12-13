@@ -340,6 +340,17 @@ Le code de Maestro s'écrit en anglais ([docs/55](./55-decision-le-code-s-ecrit-
 | comparatif | `comparison` | un même objectif sur Maestro et sur un agent seul |
 | grille | `rubric` | la grille d'un livrable rejoué |
 | couverture (des critères) | `criteria_coverage` | les critères d'un livrable, jugés sur pièces |
+| rapport (d'un passage) | `report` | les résultats d'un passage, dans l'ordre joué, et leur verdict d'ensemble |
+| issue (d'un scénario) | `outcome` | ce qu'un scénario rend à la fin de son déroulé : son verdict et sa raison |
+| empêchement | `impeded` | une épreuve que le banc n'a pas pu mener jusqu'à son oracle : rouge, et marquée comme telle. La prose dit *impediment* |
+| résultat (d'un scénario) | `scenario_result` | ce qu'un scénario rend au rapport : verdict, raison, durée, coût, déroulé |
+| avis (d'un juge) | `opinion` | ce qu'un juge rend sur une phrase : oui ou non, sa raison, et s'il a pu juger |
+| état du banc | `bench_state` | l'état qu'un exercice a sauvé, que `start.sh --etat-banc` rouvre |
+| instantané | `snapshot` | un état du banc sauvé sous l'atelier d'un passage, ou le dossier livré figé dans un dépôt |
+| rétention (des passages) | `retention` | les passages que le banc garde, et ce qu'il retire des autres |
+| tenu, manqué, non jugé | `met`, `missed`, `unjudged` | ce que le juge rend d'un critère sur le livrable (`CriterionVerdict`). Les valeurs enregistrées (`tenu`, `manqué`, `non jugé`) ne changent pas |
+| trame (d'un flux) | `stream_frame` | un événement du flux SSE d'une réponse, daté à sa réception. Dans un échange, le champ s'écrit `frames`. À distinguer du cadre d'un run (`frame`) |
+| image (d'écran) | `screen_frame` | l'intervalle d'affichage qui dit si un texte est apparu d'un bloc ou au fil de l'eau |
 
 ### Doublets tranchés
 

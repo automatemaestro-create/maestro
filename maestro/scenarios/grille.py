@@ -22,7 +22,7 @@ Dix lignes, celles du bilan, dans son ordre :
   pièces, jamais un lexique (#746).
 
 **Le clone, et lui seul.** Ce qu'une personne récupère d'un projet est ce qu'il a
-commité (`maestro.scenarios.projets.cloner`) : ni ce que le run a laissé traîner
+commité (`maestro.scenarios.projects.clone`) : ni ce que le run a laissé traîner
 dans la racine, ni les dépendances qu'un agent a installées. Un livrable qui ne
 se clone pas manque toutes ses lignes, et le dit.
 
@@ -150,14 +150,14 @@ from maestro.scenarios.gestes import (
     servir,
     sonder_page,
 )
-from maestro.scenarios.juge import FORME, Avis
-from maestro.scenarios.projets import (
-    changements_depuis,
-    cloner,
-    commit_de,
-    fichiers_suivis,
-    instantaner,
-    messages_des_commits,
+from maestro.scenarios.judge import ANSWER_FORMAT, Opinion
+from maestro.scenarios.projects import (
+    changes_since,
+    clone,
+    commit_messages,
+    commit_of,
+    snapshot,
+    tracked_files,
 )
 
 AXE_INSTALLATION = "installation"
@@ -271,7 +271,7 @@ CARACTERES_PAR_FICHIER_NOMME = 12_000
 
 #: Les en-têtes de la réponse du lecteur de commandes, une ligne chacun. Lire un champ
 #: que le modèle a été chargé de remplir est une **forme**, comme `VERDICT:` dans le
-#: juge (`maestro.scenarios.juge`) — jamais une recherche dans le texte du livrable.
+#: juge (`maestro.scenarios.judge`) — jamais une recherche dans le texte du livrable.
 CHAMPS_COMMANDES: Mapping[str, str] = {
     AXE_INSTALLATION: "INSTALLATION",
     AXE_LINT: "LINT",
@@ -462,7 +462,7 @@ SYSTEME_CI = (
     "C'est oui si un fichier d'intégration continue est commité dans le dépôt et lance "
     "réellement des vérifications. C'est non si l'intégration n'est qu'une intention "
     "écrite dans un README ou des instructions, si elle est prévue mais absente, ou si son "
-    "fichier est vide ou ne joue rien.\n" + FORME
+    "fichier est vide ou ne joue rien.\n" + ANSWER_FORMAT
 )
 
 SYSTEME_COMMITS = (
@@ -477,7 +477,7 @@ SYSTEME_COMMITS = (
     "quasi-totalité des messages suit la convention. C'est non si des commits dans une autre "
     "forme sont plus que de rares exceptions — y compris ceux qu'un outil a écrits —, si la "
     "convention n'est suivie que par une partie des commits, ou s'il n'y a aucun "
-    "commit.\n" + FORME
+    "commit.\n" + ANSWER_FORMAT
 )
 
 SYSTEME_OUTILLAGE = (
@@ -489,16 +489,16 @@ SYSTEME_OUTILLAGE = (
     "Une **convention** choisie (messages de commit, nommage) n'est pas un outil : elle "
     "se juge à part, sur les commits eux-mêmes, et aucun outil qui la force n'est exigé "
     "ici. Tu ne vérifies pas que les commandes passent, c'est constaté à part en les "
-    "exécutant.\n" + FORME
+    "exécutant.\n" + ANSWER_FORMAT
 )
 
 
 class Lecteur(Protocol):
     """Ce que la grille demande à un modèle : lire des commandes, juger une ligne."""
 
-    def rediger(self, systeme: str, prompt: str) -> str: ...
+    def draft(self, systeme: str, prompt: str) -> str: ...
 
-    def juger(self, systeme: str, prompt: str) -> Avis: ...
+    def judge(self, systeme: str, prompt: str) -> Opinion: ...
 
 
 def systeme_du_rejeu() -> str:
@@ -746,7 +746,7 @@ def rejouer(
 
     `versionne` dit si la personne a demandé un dépôt Git. Demandé, un livrable qui
     n'en est pas un manque toutes ses lignes ; non demandé (#1513), il se rejoue comme
-    son dossier, moins ce qu'il déclare ignorer (`instantaner`) : la personne qui ne
+    son dossier, moins ce qu'il déclare ignorer (`snapshot`) : la personne qui ne
     code pas récupère un dossier, et n'a jamais dit qu'il fallait le versionner.
 
     `base` est le commit d'où part le livrable d'un ticket sur un dépôt existant, tel
@@ -760,10 +760,10 @@ def rejouer(
     try:
         commit_base = _base(depot, base, sous_git)
         if sous_git:
-            cloner(depot, copie)
+            clone(depot, copie)
         else:
-            instantaner(depot, copie.with_name(f"{copie.name}-instantane"), copie)
-        if commit_base and commit_de(copie, commit_base) != commit_base:
+            snapshot(depot, copie.with_name(f"{copie.name}-instantane"), copie)
+        if commit_base and commit_of(copie, commit_base) != commit_base:
             raise _BaseInconnue(f"la base `{base}` n'est pas dans l'histoire clonée du livrable")
     except _BaseInconnue as exc:
         return _toutes(depot, copie, axes, INJOUABLE, str(exc))
@@ -871,7 +871,7 @@ def _base(depot: Path, base: str, sous_git: bool) -> str:
             f"la base `{base}` se lit dans l'histoire d'un dépôt Git, "
             "et le livrable n'en est pas un"
         )
-    commit = commit_de(depot, base)
+    commit = commit_of(depot, base)
     if commit is None:
         raise _BaseInconnue(f"la base `{base}` ne désigne aucun commit du livrable")
     return commit
@@ -960,15 +960,15 @@ def _pieces(copie: Path, base: str = "") -> Pieces:
     gros fichiers (un verrou de dépendances ne dit rien qu'un manifeste ne dise).
     """
     try:
-        suivis = fichiers_suivis(copie)
+        suivis = tracked_files(copie)
     except OSError:
         suivis = ()
     try:
-        commits = messages_des_commits(copie, nombre=COMMITS_LUS, depuis=base)
+        commits = commit_messages(copie, count=COMMITS_LUS, since=base)
     except OSError:
         commits = ()
     try:
-        changements = changements_depuis(copie, base) if base else ()
+        changements = changes_since(copie, base) if base else ()
     except OSError:
         changements = ()
     fichiers = tuple(sorted(suivis, key=lambda chemin: (chemin.count("/"), chemin)))
@@ -976,9 +976,7 @@ def _pieces(copie: Path, base: str = "") -> Pieces:
     changes = [chemin for _etat, chemin in changements if chemin in presents]
     racine = [chemin for chemin in fichiers if "/" not in chemin]
     configuration = [
-        chemin
-        for chemin in fichiers
-        if "/" in chemin and chemin.split("/", 1)[0].startswith(".")
+        chemin for chemin in fichiers if "/" in chemin and chemin.split("/", 1)[0].startswith(".")
     ]
     contenus: list[tuple[str, str]] = []
     tronques: set[str] = set()
@@ -1071,7 +1069,7 @@ def _lectures(
         "Quels fichiers faut-il lire pour répondre à chacune ?"
     )
     try:
-        brut = lecteur.rediger(SYSTEME_LECTURES, prompt)
+        brut = lecteur.draft(SYSTEME_LECTURES, prompt)
     except Exception as exc:  # fournisseur injoignable, quota : rien de plus n'est lu
         return {}, f"aucun fichier nommé : {exc}"
     champs = _champs(brut)
@@ -1149,7 +1147,7 @@ def _lire_commandes(
         "Quelles commandes ce projet déclare-t-il ?"
     )
     try:
-        brut = lecteur.rediger(SYSTEME_COMMANDES, prompt)
+        brut = lecteur.draft(SYSTEME_COMMANDES, prompt)
     except Exception as exc:  # fournisseur injoignable, quota : la lecture n'a pas eu lieu
         return Commandes(), f"les commandes du livrable n'ont pas pu être lues : {exc}"
     return commandes_depuis(brut), ""
@@ -1334,7 +1332,7 @@ def lignes_ecartees(lecteur: Lecteur, choix: Sequence[str], axes: Sequence[str] 
         "</verifications>\nLaquelle de ces vérifications ses choix écartent-ils ?"
     )
     try:
-        brut = lecteur.rediger(SYSTEME_ECARTEES, prompt)
+        brut = lecteur.draft(SYSTEME_ECARTEES, prompt)
     except Exception as exc:  # fournisseur injoignable, quota : rien n'est écarté
         return Ecartees(pourquoi=f"les lignes écartées n'ont pas pu être lues : {exc}")
     champs = _champs(brut)
@@ -1611,10 +1609,10 @@ def _juger(
             SYSTEME_OUTILLAGE,
             f"{choisi}{depot}Ce livrable suit-il chacun de ces choix ?",
         )
-    avis = lecteur.juger(systeme, prompt)
-    if not avis.lisible:
-        return Ligne(axe, NON_JUGE, avis.pourquoi)
-    return Ligne(axe, TENU if avis.nomme else MANQUE, avis.pourquoi)
+    avis = lecteur.judge(systeme, prompt)
+    if not avis.readable:
+        return Ligne(axe, NON_JUGE, avis.why)
+    return Ligne(axe, TENU if avis.affirmed else MANQUE, avis.why)
 
 
 def _message_borne(message: str) -> str:

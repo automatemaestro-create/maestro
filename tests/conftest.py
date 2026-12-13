@@ -491,7 +491,7 @@ def _neutralise_ramassage() -> None:
     ouvre un exercice ou joue le comparatif sans atelier réglé réserverait sous le
     `~/.maestro/` du poste, et y **retirerait** ses passages au-delà des derniers —
     ceux d'un passage en cours dans une autre copie compris. La rétention s'éprouve sur
-    `tmp_path`, avec un environnement explicite (`tests/test_etat_banc.py`).
+    `tmp_path`, avec un environnement explicite (`tests/test_bench_state.py`).
     """
     os.environ[CLE_RAMASSAGE] = "0"
     os.environ[CLE_RAMASSAGE_ETAT_STACK] = "0"

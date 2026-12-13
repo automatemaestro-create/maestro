@@ -13,7 +13,7 @@
 #   que les critères exigent : un agent qui ne pose aucune question peut tous les tenir.
 # - `criteres` sont les critères d'acceptation, chacun vérifiable sur le livrable et
 #   rattaché à une phrase du message. Un modèle les juge sur pièces, après le passage
-#   (`maestro.scenarios.couverture`).
+#   (`maestro.scenarios.criteria_coverage`).
 # - `reponses` sont ce que la personne répond quand on lui demande quelque chose,
 #   écrit d'avance et sans aide technique : la même feuille des deux côtés, donnée
 #   seulement à qui pose une question.

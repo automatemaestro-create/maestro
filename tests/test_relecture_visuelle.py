@@ -18,7 +18,7 @@ variantes, #979) vit dans [`test_design_veille.py`](test_design_veille.py), à c
   `--couverture`, et ceux que la vraie stack ne produit pas **nommés non couverts**, jamais imités.
   Les gestes du lanceur qui les servent (`--etat-banc`, `--etat-neuf`, `--couper-api`) sont gardés
   dans [`test_controltower_mode_reel.py`](test_controltower_mode_reel.py), l'état du banc dans
-  [`test_etat_banc.py`](test_etat_banc.py) ;
+  [`test_bench_state.py`](test_bench_state.py) ;
 * **le regard neuf** (#980) — la grille que `relecture-note` refuse de voir amputée, la saisine qui
   ne porte que les pièces, la planche qui survit au worktree, et le sous-agent qui n'a que `Read`.
 

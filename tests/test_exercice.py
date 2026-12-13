@@ -34,11 +34,11 @@ from maestro.controltower.state import (
 )
 from maestro.espace import Espace
 from maestro.outillage.questionnaire import PROPOSITION_RETENUE
-from maestro.scenarios import etat
+from maestro.scenarios import bench_state
 from maestro.scenarios import exercice as ex
-from maestro.scenarios.api import FIL, ClientAPI, ErreurAPI, Reponse
-from maestro.scenarios.juge import JugeModele
-from maestro.scenarios.projets import VARIABLE_ATELIER, VARIABLE_PASSAGES_GARDES
+from maestro.scenarios.api import ORCHESTRATION_CHAT, APIClient, APIError, Response
+from maestro.scenarios.judge import ModelJudge
+from maestro.scenarios.projects import KEPT_TRIALS_VARIABLE, WORKSHOP_VARIABLE
 
 ESPACE_DU_BANC = "copie.banc"
 
@@ -106,76 +106,78 @@ class ApiDouble:
 
     # --- Le transport -----------------------------------------------------
 
-    def demander(  # noqa: C901
+    def request(  # noqa: C901
         self,
-        methode: str,
-        chemin: str,
+        method: str,
+        path: str,
         *,
-        corps: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
-        delai_s: float | None = None,
-    ) -> Reponse:
-        corps = dict(corps or {})
+        timeout_s: float | None = None,
+    ) -> Response:
+        corps = dict(body or {})
         params = dict(params or {})
-        if self._refuse and chemin == self._refuse:
-            return Reponse(statut=500, corps={}, texte="panne (test)")
-        if chemin == "/api/sante":
+        if self._refuse and path == self._refuse:
+            return Response(status=500, body={}, text="panne (test)")
+        if path == "/api/sante":
             if not self._sante:
-                raise ErreurAPI("API injoignable (test)", chemin=chemin)
-            return Reponse(statut=200, corps={"statut": "ok", "espace": self._espace})
+                raise APIError("API injoignable (test)", path=path)
+            return Response(status=200, body={"statut": "ok", "espace": self._espace})
         routes = {
-            ("POST", f"{FIL}/conversations"): lambda: Reponse(
-                statut=201, corps={"conversation": {"id": "conv-1"}}
+            ("POST", f"{ORCHESTRATION_CHAT}/conversations"): lambda: Response(
+                status=201, body={"conversation": {"id": "conv-1"}}
             ),
-            ("GET", FIL): lambda: Reponse(statut=200, corps={"messages": list(self.fil)}),
-            ("POST", f"{FIL}/messages"): lambda: self._message(corps),
-            ("POST", f"{FIL}/projet"): lambda: self._accord(),
-            ("POST", f"{FIL}/outillage"): lambda: self._repondre(corps),
-            ("POST", f"{FIL}/outillage/piece"): lambda: self._trancher(corps),
-            ("POST", f"{FIL}/recrutement"): lambda: self._recruter(corps),
-            ("POST", f"{FIL}/cadrage"): lambda: self._cadrer(corps),
+            ("GET", ORCHESTRATION_CHAT): lambda: Response(
+                status=200, body={"messages": list(self.fil)}
+            ),
+            ("POST", f"{ORCHESTRATION_CHAT}/messages"): lambda: self._message(corps),
+            ("POST", f"{ORCHESTRATION_CHAT}/projet"): lambda: self._accord(),
+            ("POST", f"{ORCHESTRATION_CHAT}/outillage"): lambda: self._repondre(corps),
+            ("POST", f"{ORCHESTRATION_CHAT}/outillage/piece"): lambda: self._trancher(corps),
+            ("POST", f"{ORCHESTRATION_CHAT}/recrutement"): lambda: self._recruter(corps),
+            ("POST", f"{ORCHESTRATION_CHAT}/cadrage"): lambda: self._cadrer(corps),
             ("POST", "/api/projets"): lambda: self._declarer(corps),
-            ("GET", "/api/projets"): lambda: Reponse(statut=200, corps=list(self.projets.values())),
-            ("GET", "/api/validations"): lambda: Reponse(statut=200, corps=self.validations),
-            ("GET", "/api/questions"): lambda: Reponse(statut=200, corps=self.questions),
-            ("GET", "/api/taches"): lambda: Reponse(
-                statut=200, corps=[{"id": "t1", "titre": "Écrire", "statut": "terminee"}]
+            ("GET", "/api/projets"): lambda: Response(status=200, body=list(self.projets.values())),
+            ("GET", "/api/validations"): lambda: Response(status=200, body=self.validations),
+            ("GET", "/api/questions"): lambda: Response(status=200, body=self.questions),
+            ("GET", "/api/taches"): lambda: Response(
+                status=200, body=[{"id": "t1", "titre": "Écrire", "statut": "terminee"}]
             ),
             ("GET", "/api/analytics/couts"): lambda: self._couts(params),
         }
-        if (methode, chemin) in routes:
-            return routes[(methode, chemin)]()
-        morceaux = chemin.strip("/").split("/")
-        if chemin.endswith("/equipe/proposition"):
-            return Reponse(statut=200, corps={"id": "prop-1", "roles": [_role()]})
-        if chemin.endswith("/equipe") and methode == "POST":
+        if (method, path) in routes:
+            return routes[(method, path)]()
+        morceaux = path.strip("/").split("/")
+        if path.endswith("/equipe/proposition"):
+            return Response(status=200, body={"id": "prop-1", "roles": [_role()]})
+        if path.endswith("/equipe") and method == "POST":
             self.equipes[morceaux[2]] = len(corps.get("roles") or [])
-            return Reponse(statut=201, corps={"cree": True})
-        if chemin.endswith("/versionner"):
+            return Response(status=201, body={"cree": True})
+        if path.endswith("/versionner"):
             self.projets[morceaux[2]]["vcs"] = "git"
-            return Reponse(statut=200, corps=self.projets[morceaux[2]])
-        if chemin.startswith("/api/executions/"):
+            return Response(status=200, body=self.projets[morceaux[2]])
+        if path.startswith("/api/executions/"):
             return self._execution(morceaux[2])
-        if chemin.startswith("/api/validations/"):
+        if path.startswith("/api/validations/"):
             return self._decider(morceaux[2], bool(corps.get("approuve")))
-        if chemin.startswith("/api/questions/"):
+        if path.startswith("/api/questions/"):
             return self._repondre_a_l_agent(morceaux[2], str(corps.get("reponse") or ""))
-        raise AssertionError(f"le double ne connaît pas {methode} {chemin}")
+        raise AssertionError(f"le double ne connaît pas {method} {path}")
 
-    def flux(self, chemin: str, **_: Any) -> Any:  # pragma: no cover - aucun verbe ne diffuse
-        raise AssertionError(f"le double ne diffuse pas {chemin}")
+    def stream(self, path: str, **_: Any) -> Any:  # pragma: no cover - aucun verbe ne diffuse
+        raise AssertionError(f"le double ne diffuse pas {path}")
 
     # --- Les décisions ----------------------------------------------------
 
-    def _paire(self, demande: str, reponse: Mapping[str, Any]) -> Reponse:
+    def _paire(self, demande: str, reponse: Mapping[str, Any]) -> Response:
         messages = [
             {"auteur": "utilisateur", "contenu": demande, "run_id": ""},
             {"auteur": "orchestrateur", "run_id": "", **dict(reponse)},
         ]
         self.fil.extend(messages)
-        return Reponse(statut=201, corps={"messages": messages})
+        return Response(status=201, body={"messages": messages})
 
-    def _message(self, corps: Mapping[str, Any]) -> Reponse:
+    def _message(self, corps: Mapping[str, Any]) -> Response:
         projet_id = str(corps.get("projet_id") or "")
         contenu = str(corps.get("contenu") or "")
         if not projet_id:
@@ -195,7 +197,7 @@ class ApiDouble:
             )
         return self._paire(contenu, {"contenu": "Je lance ?", "proposition": contenu})
 
-    def _accord(self) -> Reponse:
+    def _accord(self) -> Response:
         assert self._proposee is not None
         racine = Path(str(self._proposee["racine"]))
         racine.mkdir(parents=True, exist_ok=True)
@@ -214,24 +216,24 @@ class ApiDouble:
             return {"piece": {"chemin": "AGENTS.md", "empreinte": "emp-1", "rang": 1, "total": 1}}
         return {}
 
-    def _repondre(self, corps: Mapping[str, Any]) -> Reponse:
+    def _repondre(self, corps: Mapping[str, Any]) -> Response:
         self.reponses_outillage.append(dict(corps))
         self._question = None
         return self._paire(str(corps.get("valeur")), {"contenu": "Compris.", **self._suite()})
 
-    def _trancher(self, corps: Mapping[str, Any]) -> Reponse:
+    def _trancher(self, corps: Mapping[str, Any]) -> Response:
         racine = Path(str(self.projets["prj-1"]["racine"]))
         (racine / "AGENTS.md").write_text("# Instructions\n", encoding="utf-8")
         fait = {"chemin": "AGENTS.md", "etat": "ecrit", "ecrite": True}
         return self._paire("Écris-la.", {"contenu": "C'est écrit.", "piece_ecrite": fait})
 
-    def _recruter(self, corps: Mapping[str, Any]) -> Reponse:
+    def _recruter(self, corps: Mapping[str, Any]) -> Response:
         self.equipes["prj-1"] = len(corps.get("roles") or [])
         return self._paire(
             "équipe validée", {"contenu": "Je reprends.", "proposition": "la demande"}
         )
 
-    def _cadrer(self, corps: Mapping[str, Any]) -> Reponse:
+    def _cadrer(self, corps: Mapping[str, Any]) -> Response:
         run = RunDouble(f"run-{len(self.runs) + 1}", str(corps["projet_id"]), list(self._statuts))
         self.runs.append(run)
         if EXECUTION_EN_ATTENTE_ARBITRAGE in run.statuts:
@@ -259,36 +261,36 @@ class ApiDouble:
             )
         return self._paire("oui", {"contenu": f"Run {run.run_id} ouvert.", "run_id": run.run_id})
 
-    def _declarer(self, corps: Mapping[str, Any]) -> Reponse:
+    def _declarer(self, corps: Mapping[str, Any]) -> Response:
         identifiant = f"prj-{len(self.projets) + 1}"
         fiche = {"id": identifiant, "nom": corps["nom"], "racine": corps["racine"]}
         self.projets[identifiant] = fiche
-        return Reponse(statut=201, corps=fiche)
+        return Response(status=201, body=fiche)
 
-    def _execution(self, run_id: str) -> Reponse:
+    def _execution(self, run_id: str) -> Response:
         run = next(r for r in self.runs if r.run_id == run_id)
-        return Reponse(statut=200, corps=run.detail())
+        return Response(status=200, body=run.detail())
 
-    def _decider(self, tache_id: str, approuve: bool) -> Reponse:
+    def _decider(self, tache_id: str, approuve: bool) -> Response:
         self.decisions.append((tache_id, approuve))
         for demande in self.validations:
             if demande["tache_id"] == tache_id:
                 demande["statut"] = VALIDATION_APPROUVEE if approuve else VALIDATION_REFUSEE
-        return Reponse(statut=200, corps={})
+        return Response(status=200, body={})
 
-    def _repondre_a_l_agent(self, question_id: str, reponse: str) -> Reponse:
+    def _repondre_a_l_agent(self, question_id: str, reponse: str) -> Response:
         self.reponses_agents.append(reponse)
         for question in self.questions:
             if question["question_id"] == question_id:
                 question["statut"] = QUESTION_REPONDUE
                 question["reponse"] = reponse
-        return Reponse(statut=200, corps={})
+        return Response(status=200, body={})
 
-    def _couts(self, params: Mapping[str, str]) -> Reponse:
+    def _couts(self, params: Mapping[str, str]) -> Response:
         total = sum(r.cout_usd for r in self.runs if r.projet_id == params.get("projet"))
-        return Reponse(
-            statut=200,
-            corps={
+        return Response(
+            status=200,
+            body={
                 "total": {"cout_usd": total + 0.05},
                 "fil": {"usage": {"cout_usd": 0.05}},
             },
@@ -322,7 +324,7 @@ class Horloge:
 
 
 class RedisFactice:
-    """Ce que `etat.sauver` lit de Redis : le journal de l'espace du banc."""
+    """Ce que `bench_state.save` lit de Redis : le journal de l'espace du banc."""
 
     def lrange(self, _nom: str, _debut: int, _fin: int) -> list[str]:
         return ['{"type": "execution.statut"}']
@@ -342,8 +344,8 @@ class Poste:
     def jouer(self, *argv: str, **reste: Any) -> int:
         return ex.main(
             list(argv),
-            client=ClientAPI(self.api),
-            juge=JugeModele(),
+            client=APIClient(self.api),
+            juge=ModelJudge(),
             racine=self.racine,
             atelier=self.atelier,
             horloge=self.horloge,
@@ -601,14 +603,14 @@ def test_sauver_range_l_etat_que_start_sh_rouvre(tmp_path: Path) -> None:
     assert poste.jouer("suivre") == 0
     code = poste.jouer("sauver", client_redis=RedisFactice(), donnees_banc=_banc(tmp_path))
     assert code == ex.CODE_FAIT, poste.erreur.getvalue()
-    instantane = etat.dernier(poste.atelier)
+    instantane = bench_state.latest(poste.atelier)
     assert instantane is not None
-    assert instantane.passage == poste.etat()["identifiant"]
+    assert instantane.trial == poste.etat()["identifiant"]
     assert instantane.scenarios == (("exercice", "non conclu"),)
-    assert etat.GESTE_ROUVRIR in poste.sortie.getvalue()
+    assert bench_state.REOPEN_ACTION in poste.sortie.getvalue()
     # L'état porte l'espace du banc qui l'a sauvé : c'est le sien que la copie rouvre.
-    assert instantane.espace == ESPACE_DU_BANC
-    assert etat.choisir(ESPACE_DU_BANC, poste.atelier) == (instantane, False)
+    assert instantane.namespace == ESPACE_DU_BANC
+    assert bench_state.choose(ESPACE_DU_BANC, poste.atelier) == (instantane, False)
 
 
 def test_sauver_refuse_une_api_qui_ne_sert_pas_le_banc_de_la_copie(tmp_path: Path) -> None:
@@ -616,7 +618,7 @@ def test_sauver_refuse_une_api_qui_ne_sert_pas_le_banc_de_la_copie(tmp_path: Pat
     _jusqu_au_run(poste)
     code = poste.jouer("sauver", client_redis=RedisFactice(), donnees_banc=_banc(tmp_path))
     assert code == ex.CODE_REFUS
-    assert etat.dernier(poste.atelier) is None
+    assert bench_state.latest(poste.atelier) is None
     assert ex.GESTE_STACK in poste.erreur.getvalue()
 
 
@@ -634,16 +636,16 @@ def test_ouvrir_sans_atelier_injecte_fait_la_retention_du_poste(
         (ateliers / nom / "carnet").mkdir(parents=True)
     temporaire = tmp_path / "temp"
     temporaire.mkdir()
-    monkeypatch.setenv(VARIABLE_ATELIER, str(ateliers))
-    monkeypatch.setenv(VARIABLE_PASSAGES_GARDES, "1")
+    monkeypatch.setenv(WORKSHOP_VARIABLE, str(ateliers))
+    monkeypatch.setenv(KEPT_TRIALS_VARIABLE, "1")
     monkeypatch.setenv("TMPDIR", str(temporaire))
     monkeypatch.setattr(menage, "depots_de_declarations", lambda: ((), ""))
     poste = _poste(tmp_path)
 
     code = ex.main(
         ["ouvrir", "--oracle", poste.ecrire("oracle.md", "Le run se solde « terminee ».")],
-        client=ClientAPI(poste.api),
-        juge=JugeModele(),
+        client=APIClient(poste.api),
+        juge=ModelJudge(),
         racine=poste.racine,
         horloge=poste.horloge,
         dormir=poste.horloge.dormir,
@@ -684,7 +686,7 @@ def test_dire_sans_projet_rend_4(tmp_path: Path) -> None:
 
 
 def test_un_refus_de_l_api_rend_1_et_se_consigne(tmp_path: Path) -> None:
-    poste = _poste(tmp_path, refuse=f"{FIL}/cadrage")
+    poste = _poste(tmp_path, refuse=f"{ORCHESTRATION_CHAT}/cadrage")
     _ouvrir(poste)
     assert poste.jouer("naitre", poste.ecrire("demande.md", "Un carnet.")) == 0
     assert poste.jouer("dire", poste.ecrire("travail.md", "Ajoute un chant.")) == ex.CODE_GESTE

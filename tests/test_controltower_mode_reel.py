@@ -33,7 +33,7 @@ par le levier qui l'expose sans rien lancer :
    (#1572) : `--rejouer` est refusé, avec ou sans lui, en nommant le geste qui fait un
    état neuf — un exercice, sur une stack neuve. Son préflight passe, comme ③, avant
    tout nettoyage. Ce que l'état contient, la façon dont il se sauve et se rouvre, et
-   **lequel** il rouvre, sont gardés par `tests/test_etat_banc.py`.
+   **lequel** il rouvre, sont gardés par `tests/test_bench_state.py`.
 
 ⑥ **La stack neuve et la vraie panne** (#1165) — ce que la relecture visuelle ouvre pour les
    états vide et erreur. `--etat-neuf` se demande comme ⑤ et ne se mêle ni à lui, ni à un
@@ -923,5 +923,5 @@ def test_start_sh_nomme_a_l_api_le_fichier_de_son_temoin() -> None:
     """Le témoin de l'API s'écrit par l'API elle-même : seule à connaître le pid de celui qui
     sert, derrière le lanceur d'un venv sous Windows. `start.sh` lui nomme le fichier par la
     variable que le CLI lit — la même constante —, exportée pour que le banc et l'API que S12
-    rallume (`maestro/scenarios/redemarrage.py`) en héritent."""
+    rallume (`maestro/scenarios/restart.py`) en héritent."""
     assert f"export {VARIABLE_FICHIER_PID}=" in SCRIPT.read_text(encoding="utf-8")
