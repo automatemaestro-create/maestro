@@ -6742,6 +6742,34 @@ gain de #1245 est dans les textes de clôture (§6.1). **Ajouter un serveur au r
 deux temps : le déclarer dans `.mcp.json`, puis le recopier dans `mcp.run.json` avec sa raison dans
 ce tableau.
 
+**Une session ne lit pas le profil du poste (#1466).** Sans consigne, le CLI lit trois couches de
+réglages : celle de l'**utilisateur** (le profil du poste — ses plugins et leurs skills, son
+`CLAUDE.md` global, ses règles `allow`), celle du **projet** (`.claude/settings.json`) et la
+surcharge **locale** (`.claude/settings.local.json`). La première n'a rien à faire dans un run : son
+contenu dépend du poste qui lance, et ses `allow` **s'ajoutent** à ceux du run — un `git rebase`
+autorisé par le seul profil du poste passait sans répondant. `run.sh` passe donc
+`--setting-sources project,local` à chaque appel du CLI qui fait travailler un modèle : session
+neuve et reprise (`/mr-fix` compris, qui passe par le même lancement), et la **sonde du modèle**,
+qui doit juger le CLI sous le régime des sessions qu'elle précède — un `env` ou un `apiKeyHelper`
+du profil la ferait passer là où toutes les sessions échoueraient. La ligne `plan :` nomme les
+sources (« réglages project,local (profil du poste écarté) ») ; `settings.run.json` reste ajouté par
+`--settings`, hors des sources, avec son `deny` et le hook `guard.sh`.
+[`tests/test_orchestrate.py`](../tests/test_orchestrate.py) garde l'option à chaque appel, sonde
+comprise, et la ligne du plan. ⚠ **La surcharge `local` reste lue** : elle porte le bloc `env` du
+clone (ports, profil de navigateur, compte `gh`), que `worktree.sh` recopie dans chaque worktree. Ce
+fichier n'est pas versionné ; un `allow` qu'on y écrirait vaudrait en run comme le faisait celui du
+profil. Le gabarit (`.claude/settings.local.example.json`) n'y en met aucun, et c'est la règle :
+une permission de run s'instruit dans `settings.run.json`, à partir des refus observés (§11.7).
+**Mesuré le 2026-12-13** sur le CLI réel (2.1.220), même prompt
+avant et après : l'événement `init` liste les mêmes 22 skills et aucun plugin — le profil de ce
+poste n'en active pas ; les 158 skills et ~77 000 tokens relevés en octobre venaient d'un profil qui
+en activait —, et le contexte du premier tour passe de 68 502 à 68 027 tokens (le `CLAUDE.md`
+global en moins). La preuve qui compte est celle des permissions : `git rebase
+--show-current-patch`, autorisé par le seul profil, **s'exécutait** avant et **est refusé** après
+(« requires approval ») ; `pwd` (allow du run) passe dans les deux cas, et `lib.sh pipeline-wait`
+reste refusé par `guard.sh` dans les deux cas. Sur un poste qui active des plugins, le gain en
+contexte est celui de leurs skills.
+
 **La console dit ce que la session fabrique (#176) — et depuis #240, où en est le plan.** En
 `--output-format json`, le CLI n'écrit qu'à la fin : entre la ligne `[n/N] #<iid> — …` et le verdict,
 la console restait muette jusqu'à 45 minutes, et rien ne distinguait « ça travaille » de « c'est

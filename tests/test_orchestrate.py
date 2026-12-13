@@ -1987,8 +1987,9 @@ def test_le_lanceur_d_un_run_detache_ne_porte_pas_le_jeton(depot: Depot) -> None
 
 
 def test_la_sonde_joue_sous_le_regime_des_sessions(depot: Depot) -> None:
-    """Même modèle et même effort que les sessions qu'elle précède : un modèle servi à un effort
-    qu'il refuse ne l'est pas pour le run."""
+    """Même modèle, même effort et mêmes sources de réglages que les sessions qu'elle précède : un
+    modèle servi à un effort qu'il refuse ne l'est pas pour le run, et une sonde qui lirait le
+    profil du poste (`env`, `apiKeyHelper`) pourrait passer là où toutes les sessions échouent."""
     depot.ticket(130, "Ticket a traiter")
     depot.mr("feat/130-ticket-a-traiter", "opened")
     journal = depot.racine.parent / "appels-servi"
@@ -2001,6 +2002,7 @@ def test_la_sonde_joue_sous_le_regime_des_sessions(depot: Depot) -> None:
     assert [a.split()[0] for a in appels] == ["sonde", "session"], "la sonde d'abord, une fois"
     for appel in appels:
         assert f"--model {OPUS} " in appel and "--effort max" in appel, appel
+        assert "--setting-sources project,local " in appel, appel
     assert f"modèle : {OPUS} servi par le CLI installé (Claude Code 2.1.281)" in r.stdout
     assert "130\tOK" in (depot.racine / ".maestro/orchestrate/servi/resume.tsv").read_text(
         encoding="utf-8")
@@ -2172,6 +2174,95 @@ def test_les_serveurs_du_run_sont_annonces_dans_l_apercu(depot: Depot) -> None:
     plan = _plan(depot, [(1, 130, "-", "moyenne")])
     r = depot.lance("run.sh", "--dry-run", "--plan", plan, "--run-id", "mcp-plan")
     assert "--strict-mcp-config --mcp-config scripts/orchestrate/mcp.run.json" in r.stdout
+
+
+# =====================================================================================
+# Les réglages d'une session : ceux du dépôt, sans la couche du poste (#1466)
+# =====================================================================================
+#
+# Une session de run ne lit pas les réglages UTILISATEUR du poste — plugins et leurs skills,
+# CLAUDE.md global, règles `allow` qui s'ajouteraient à celles du run (docs/10 §11.3, mesure sur le
+# vrai CLI). Le dépôt (`project`), sa surcharge locale (`local`) et `settings.run.json`
+# (`--settings`) restent appliqués.
+
+SOURCES_RUN = "--setting-sources project,local"
+
+
+def _sources_recues(recus: list[str]) -> str:
+    assert "--setting-sources" in recus, "sans lui, la couche du poste suit la session"
+    return recus[recus.index("--setting-sources") + 1]
+
+
+def test_la_session_ne_lit_pas_la_couche_du_poste(depot: Depot) -> None:
+    depot.ticket(130, "Ticket a traiter")
+    depot.mr("feat/130-ticket-a-traiter", "opened")
+    journal = depot.racine.parent / "args-sources"
+    claude = _claude_note_les_arguments(depot, journal)
+    plan = _plan(depot, [(1, 130, "-", "moyenne")])
+    r = depot.lance("run.sh", "--plan", plan, "--run-id", "sources",
+                    env={"MAESTRO_CLAUDE_BIN": claude})
+    assert r.returncode == 0, r.stdout + r.stderr
+    recus = journal.read_text(encoding="utf-8").splitlines()
+    assert _sources_recues(recus) == "project,local"
+    # Les réglages du run restent une couche à part entière : `--settings` n'est pas une source.
+    assert recus[recus.index("--settings") + 1].replace("\\", "/").endswith(
+        "scripts/orchestrate/settings.run.json")
+
+
+def test_la_session_reprise_ne_lit_pas_non_plus_la_couche_du_poste(depot: Depot) -> None:
+    """La reprise est l'invocation la plus oubliable, comme pour l'effort et les serveurs MCP."""
+    depot.ticket(130, "Ticket interrompu")
+    journal = depot.racine.parent / "args-sources-reprise"
+    claude = _claude_stub(depot, f"""
+        if printf '%s\\n' "$@" | grep -q -- '--resume'; then
+          printf '%s\\n' "$@" > "{journal}"
+          printf '{{"is_error":false,"subtype":"success","total_cost_usd":2}}'; exit 0
+        fi
+        printf '{{"is_error":true,"total_cost_usd":1,"result":"Claude AI usage limit reached"}}'
+        exit 1
+    """)
+    plan = _plan(depot, [(1, 130, "-", "moyenne")])
+    depot.lance("run.sh", "--plan", plan, "--run-id", "sources-reprise",
+                env={"MAESTRO_CLAUDE_BIN": claude, "MAESTRO_ORCHESTRATE_PALIER": "1"})
+    assert _sources_recues(journal.read_text(encoding="utf-8").splitlines()) == "project,local"
+
+
+def test_tout_appel_du_cli_passe_par_les_sources_du_depot() -> None:
+    """Ticket, reprise et `/mr-fix` partent de `lance_session`, et la sonde les précède : chaque
+    appel du CLI que le pilote exécute porte les sources, sans quoi un chemin ajouté demain
+    rouvrirait la couche du poste sans qu'aucun test de comportement le voie. Seuls `--version`,
+    `command -v` et l'aperçu imprimé en sont exemptés ; tout autre appel compte, quelle que soit
+    sa forme, et doit être un `-p` qui porte l'option."""
+    source = (RACINE / "scripts/orchestrate/run.sh").read_text(encoding="utf-8")
+    assert re.search(r'^SOURCES_RUN="project,local"$', source, re.MULTILINE), \
+        "les sources se déclarent une fois, sans `user`"
+    lignes = source.splitlines()
+    appels = [
+        i for i, ligne in enumerate(lignes)
+        if re.search(r'\$\{?CLAUDE_BIN\b', ligne)
+        and not ligne.lstrip().startswith(("printf", "#"))
+        and "command -v" not in ligne
+        and not re.search(r'CLAUDE_BIN\}?"?\s+--version', ligne)
+    ]
+    assert len(appels) == 3, "session neuve, reprise et sonde : " + repr(
+        [lignes[i] for i in appels])
+    for i in appels:
+        bloc = lignes[i]
+        j = i
+        while lignes[j].rstrip().endswith("\\"):
+            j += 1
+            bloc += "\n" + lignes[j]
+        assert re.search(r'"\$CLAUDE_BIN" -p ', bloc), bloc
+        assert '--setting-sources "$SOURCES_RUN"' in bloc, bloc
+
+
+def test_le_plan_dit_que_les_sessions_ignorent_la_couche_du_poste(depot: Depot) -> None:
+    plan = _plan(depot, [(1, 130, "-", "moyenne")])
+    r = depot.lance("run.sh", "--dry-run", "--plan", plan, "--run-id", "sources-plan")
+    assert r.returncode == 0, r.stdout + r.stderr
+    ligne = next(ligne for ligne in r.stdout.splitlines() if ligne.startswith("plan : "))
+    assert "· réglages project,local (profil du poste écarté) ·" in ligne
+    assert SOURCES_RUN in r.stdout, "l'aperçu de la commande de session aussi"
 
 
 def test_sans_son_fichier_mcp_le_run_refuse_de_partir(depot: Depot) -> None:

@@ -581,6 +581,13 @@ if [ ! -f "$MCP_RUN" ]; then
     "$MCP_RUN" >&2
   exit 2
 fi
+# Les réglages d'une session s'épinglent de même (#1466, docs/10 §11.3) : la couche UTILISATEUR du
+# poste — plugins et leurs skills, CLAUDE.md global, règles `allow` qui s'ajouteraient à celles du
+# run — n'est pas lue. Restent le dépôt (`project`), sa surcharge locale (`local`, qui porte le bloc
+# `env` du clone : ports, profil de navigateur, compte gh) et `settings.run.json`, que `--settings`
+# ajoute hors des sources. La sonde du modèle passe sous le même régime que les sessions qu'elle
+# précède.
+SOURCES_RUN="project,local"
 
 # Le plafond de dépense ne devient une option de session que s'il a été DEMANDÉ (#286) : c'est
 # `OPT_BUDGET` — vide par défaut — qui part au CLI, jamais `--max-budget-usd ""`. `0` y vaut « pas
@@ -2294,6 +2301,7 @@ lance_session() {
         --resume "$uuid" \
         --output-format stream-json --verbose \
         --permission-mode acceptEdits \
+        --setting-sources "$SOURCES_RUN" \
         --settings "$RACINE/scripts/orchestrate/settings.run.json" \
         --strict-mcp-config --mcp-config "$MCP_RUN" \
         ${OPT_BUDGET+"${OPT_BUDGET[@]}"} \
@@ -2315,6 +2323,7 @@ lance_session() {
       --session-id "$uuid" \
       --output-format stream-json --verbose \
       --permission-mode acceptEdits \
+      --setting-sources "$SOURCES_RUN" \
       --settings "$RACINE/scripts/orchestrate/settings.run.json" \
       --strict-mcp-config --mcp-config "$MCP_RUN" \
       ${OPT_BUDGET+"${OPT_BUDGET[@]}"} \
@@ -2957,7 +2966,7 @@ sonde_modele() {
   # résultat est la ligne `result` du flux, que la suite lit comme elle lisait la sortie `json`.
   ( [ -z "$CONNEXION_JETON" ] || export CLAUDE_CODE_OAUTH_TOKEN="$CONNEXION_JETON"
     cd "$tmp" && ${delai[@]+"${delai[@]}"} "$CLAUDE_BIN" -p 'Réponds seulement : ok' \
-      --model "$MODELE" --effort "$EFFORT" \
+      --model "$MODELE" --effort "$EFFORT" --setting-sources "$SOURCES_RUN" \
       --output-format stream-json --verbose --tools '' --no-session-persistence --strict-mcp-config \
       --system-prompt 'Sonde du modèle avant un run : réponds seulement « ok ».' </dev/null ) \
     >"$flux" 2>"$erreurs"
@@ -3616,10 +3625,13 @@ garde_libelle() {
 }
 
 # Le modèle y est dit EN TOUTES LETTRES, avec d'où il vient (#1269) : « opus » ne dit pas sur quoi le
-# run a tourné, l'identifiant résolu si — et c'est ce qu'on relira dans `run.log`.
-printf 'plan : %s ticket(s) sur %s jalon(s), %s · modèle %s%s · effort %s · %s · %s · %s · %s\n' \
+# run a tourné, l'identifiant résolu si — et c'est ce qu'on relira dans `run.log`. Les réglages
+# aussi (#1466) : les sources lues se nomment, et le profil du poste se dit écarté, puisqu'un
+# `allow` qu'il porte n'y vaut pas.
+printf 'plan : %s ticket(s) sur %s jalon(s), %s · modèle %s%s · effort %s · réglages %s (profil du poste écarté) · %s · %s · %s · %s\n' \
   "$nb_plan" "$nb_jalons" "$(portee_du_plan)" \
   "$MODELE" "$([ -n "$MODELE_ORIGINE" ] && printf ' (%s)' "$MODELE_ORIGINE")" "$EFFORT" \
+  "$SOURCES_RUN" \
   "$([ -n "$BUDGET" ] && printf 'budget %s $/ticket' "$BUDGET" || printf 'budget illimité')" \
   "$([ "$TIMEOUT_S" -gt 0 ] && printf 'timeout %s/ticket' "$(duree_lisible "$TIMEOUT_S")" || printf 'sans délai')" \
   "$(concurrence_libelle)" "$(garde_libelle)"
@@ -3686,7 +3698,8 @@ if [ "$DRY" = 1 ]; then
   printf 'et refuse de partir sinon (#1269).\n\n'
   printf 'Chaque ticket aurait été traité ainsi —\n'
   printf '  1. worktree dédié     bash scripts/git/worktree.sh <iid>\n'
-  printf '  2. session dédiée     %s -p … --session-id <uuid> --settings scripts/orchestrate/settings.run.json\n' "$CLAUDE_BIN"
+  printf '  2. session dédiée     %s -p … --session-id <uuid> --setting-sources %s\n' "$CLAUDE_BIN" "$SOURCES_RUN"
+  printf '                        --settings scripts/orchestrate/settings.run.json\n'
   printf '                        --permission-mode acceptEdits --model %s --effort %s%s\n' \
     "$MODELE" "$EFFORT" \
     "$([ -n "$BUDGET" ] && printf ' --max-budget-usd %s' "$BUDGET")"
