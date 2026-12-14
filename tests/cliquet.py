@@ -6,8 +6,9 @@ clone à profondeur 1, et le conteneur du filet local ne résout pas le `.git` d
 ligne ne s'ajoute que plus basse que la précédente, et la suite épingle ses premières lignes : sans
 quoi une hausse passerait en retouchant le registre.
 
-Deux suites s'en servent : le budget de `CLAUDE.md` (`tests/test_audit_commandes.py`, docs/49
-§2.1) et le nombre de dérogations C901 (`tests/test_complexite.py`, docs/53 §5).
+Trois suites s'en servent : le budget de `CLAUDE.md` (`tests/test_audit_commandes.py`, docs/49
+§2.1), le nombre de dérogations C901 (`tests/test_complexite.py`, docs/53 §5) et celui des
+dérogations S110/S112 (`tests/test_swallowed_exceptions.py`, #1773).
 """
 
 from __future__ import annotations

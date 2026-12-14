@@ -321,7 +321,7 @@ def attache_stderr(exc: _E, resume: str) -> _E:
     """
     try:
         setattr(exc, _ATTR_STDERR, resume)
-    except Exception:  # noqa: BLE001 — l'observation ne casse jamais l'observé
+    except Exception:  # noqa: BLE001, S110 — l'observation ne casse jamais l'observé
         pass
     return exc
 

@@ -42,7 +42,7 @@ async def sonder() -> int:
     finally:
         try:
             await asyncio.wait_for(client.disconnect(), timeout=30)
-        except Exception:  # noqa: BLE001 - la fermeture ne change pas le constat
+        except Exception:  # noqa: BLE001, S110 - la fermeture ne change pas le constat
             pass
     print(f"poignée de main : rendue — {', '.join(sorted(infos)) or 'réponse vide'}")
     return 0

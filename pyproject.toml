@@ -163,7 +163,10 @@ target-version = "py311"
 # C90, la complexité de McCabe, au seuil de ruff : aucun `max-complexity` ici (docs/53 §5). Une
 # fonction au-dessus porte un `# noqa: C901` à sa définition, et le nombre de ces dérogations est
 # un cliquet gardé par tests/test_complexite.py (#1577).
-select = ["E", "F", "I", "UP", "B", "C90"]
+# S110 et S112, une exception avalée par `pass` ou `continue` : la ligne de l'`except` porte un
+# `# noqa: S110`/`S112` suivi de sa raison, et le nombre de ces dérogations est un cliquet gardé
+# par tests/test_swallowed_exceptions.py (#1773).
+select = ["E", "F", "I", "UP", "B", "C90", "S110", "S112"]
 
 [tool.mypy]
 python_version = "3.11"

@@ -3019,6 +3019,14 @@ dérogation à ce que ruff signale quand on lui retire toutes les dérogations
 (`--isolated --ignore-noqa`). Une fonction repassée sous le seuil perd donc la sienne, et la baisse
 s'inscrit au registre. RUF100 reste inactif : il jugerait aussi les `noqa` des règles non activées.
 
+**Une exception avalée dit pourquoi** (#1773, [docs/53 §5](./53-decision-le-code-dit-le-present.md)).
+`ruff check .` porte S110 (`except` suivi de `pass`) et S112 (suivi de `continue`). Un avalement
+voulu porte, à la ligne de son `except`, un `# noqa: S110` ou `S112` suivi de sa raison. Le nombre
+de ces dérogations est un cliquet, `SWALLOW_WAIVERS_SHIPPED` dans
+[`tests/test_swallowed_exceptions.py`](../tests/test_swallowed_exceptions.py), confronté comme celui
+de C901 : une dérogation sans avalement ou sans raison rougit. Un `except` qui ne fait que
+`return` n'est pas jugé par une règle : c'est souvent un repli « best-effort » voulu.
+
 Le **front** (`apps/web`) a son propre job, `web-build`, qui enchaîne `npm run lint` (ESLint),
 `npm run typecheck` (`tsc --noEmit`, #236), `npm test` (la suite **Vitest** de l'interface, #124)
 puis `npm run build` (`next build`, qui vérifie aussi le typage TypeScript). Le `typecheck` fait

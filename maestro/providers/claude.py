@@ -2071,7 +2071,7 @@ def _hook_permissions(  # noqa: C901
                 on_refus(outil, motif)
             else:
                 on_refus(outil, motif, decideur)
-        except Exception:  # noqa: BLE001 — le traçage ne casse jamais l'exécution
+        except Exception:  # noqa: BLE001, S110 — le traçage ne casse jamais l'exécution
             pass
 
     def refuse(

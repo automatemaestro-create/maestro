@@ -421,7 +421,7 @@ class UsageCollector:
         if self._on_measure is not None:
             try:
                 self._on_measure(self._total)
-            except Exception:  # noqa: BLE001 — the observer never breaks the observed
+            except Exception:  # noqa: BLE001, S110 — the observer never breaks the observed
                 pass
         if self._spending_cap is not None:
             self._spending_cap.check(self._total)
