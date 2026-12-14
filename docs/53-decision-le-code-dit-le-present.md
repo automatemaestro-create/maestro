@@ -125,6 +125,11 @@ l'a imposée est parti, et `#1101` y mène.
   comme un dépassement passé sous silence. Leur nombre suit un registre qui ne fait que descendre,
   sur le mécanisme du budget de `CLAUDE.md` (`tests/cliquet.py`). Au départ, 70 fonctions dépassent
   le seuil : 61 sous `maestro/`, 5 sous `scripts/`, 4 sous `tests/`.
+- **Le même mécanisme garde les exceptions avalées** (#1773). S110 et S112 entrent dans le lint :
+  un `except` suivi de `pass` ou de `continue` porte un `# noqa: S110`/`S112` et sa raison sur la
+  même ligne, confrontés par `tests/test_swallowed_exceptions.py`. Au départ, 7 avalements, tous
+  déjà motivés sous un `noqa: BLE001` qu'aucune règle activée ne lisait : 6 sous `maestro/`, 1 sous
+  `scripts/`.
 
 ## 6. Ce qui ne bouge pas
 

@@ -1038,7 +1038,7 @@ if sys.platform == "win32":
                         balayage = time.monotonic() + (
                             PERIODE_VEILLE_S if actif else PERIODE_REPOS_S
                         )
-                except Exception:  # noqa: BLE001 — la veille ne tombe jamais pour un message
+                except Exception:  # noqa: BLE001, S112 — la veille ne tombe jamais pour un message
                     continue
 
         def _arreter_la_veille(self) -> None:

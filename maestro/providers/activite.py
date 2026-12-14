@@ -201,7 +201,7 @@ class RegulateurActivite:
         self._dernier = maintenant
         try:
             self._publier(resume_salve(salve))
-        except Exception:  # noqa: BLE001 — observer ne casse jamais l'observé
+        except Exception:  # noqa: BLE001, S110 — observer ne casse jamais l'observé
             pass
 
 

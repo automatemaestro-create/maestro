@@ -328,7 +328,7 @@ def maestro_secrets() -> tuple[Path, ...]:
         settings = load_settings()
         found.append(chemin_du_jeton(settings))
         found.append(SecretStore.default(settings).racine)
-    except Exception:  # noqa: BLE001 - closing less never stops a session
+    except Exception:  # noqa: BLE001, S110 - closing less never stops a session
         pass
     return (*found, *maestro_env_files())
 
