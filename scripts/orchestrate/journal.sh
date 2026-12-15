@@ -7,6 +7,7 @@
 #   bash scripts/orchestrate/journal.sh refus --tous # le même agrégat, sur tout le journal
 #   bash scripts/orchestrate/journal.sh audit        # où passe le temps du dernier run
 #   bash scripts/orchestrate/journal.sh audit --tous # le même relevé, sur tout le journal
+#   bash scripts/orchestrate/journal.sh gestes       # l'ordre des gestes de clôture, par ticket
 #
 # --- Pourquoi -----------------------------------------------------------------------------------------
 # `run.sh` crée un répertoire horodaté PAR LANCEMENT et n'en supprime aucun : ses deux `rm -rf` sont
@@ -149,6 +150,7 @@ Le journal d'orchestration — .maestro/orchestrate/
   bash scripts/orchestrate/journal.sh gc [--check] [--auto] [--courant <run-id>]
   bash scripts/orchestrate/journal.sh refus [<run-id>… | --tous] [--claude]
   bash scripts/orchestrate/journal.sh audit [<run-id> | --tous]
+  bash scripts/orchestrate/journal.sh gestes [<run-id> | --tous | --attendu]
   bash scripts/orchestrate/journal.sh origine <iid>
 
 `gc` ne garde que les N runs les plus récents (MAESTRO_ORCHESTRATE_JOURNAL_RUNS, défaut 10),
@@ -185,6 +187,15 @@ autre. Hors ligne, lecture seule. Il MESURE, il ne corrige pas : chaque remède 
 
 Le journal lu est TOUJOURS celui du clone principal, y compris appelé depuis un worktree : c'est
 là que le pilote écrit, et y renvoyer par un chemin absolu ferait refuser la lecture (§11.7).
+
+`gestes` dit, ticket par ticket, si les gestes de clôture ont été joués DANS L'ORDRE (#1777) :
+`close-guard` avant le commit, `local.sh` avant le push, `criteres-note` avant la PR… L'ordre
+attendu se lit dans les blocs de code de /ticket-ship puis /ticket-finish, jamais dans une liste
+recopiée. Un écart est un geste joué pour la première fois avant la première fois d'un geste que
+l'ordre met avant lui ; un geste absent n'en est pas un (plusieurs sont conditionnels), la ligne
+`ordre` le laisse lire. Mêmes flux et même choix de run qu'`audit`. Lecture seule.
+
+  --attendu    l'ordre attendu seul, tel que les commandes l'écrivent
 
   <run-id>     un run précis, plutôt que le dernier. `refus` en accepte PLUSIEURS et les
                agrège : un run repris et le run qu'il reprend sont deux répertoires
@@ -1019,13 +1030,17 @@ function _epoch(s,   y,mo,d,h,mi,se,ms,era,yoe,doy,doe,a) {
 # qu'un `{"command":"cd \"E:/…\" && git log"}` s'arrête au guillemet ÉCHAPPÉ et rend « cd \ ». C'est
 # le défaut que #496 corrige dans la vue, et l'audit ne peut pas se permettre de le refaire — il
 # rangerait tout le run sous une seule et même forme de commande.
+#
+# Une fin de ligne devient une espace — ou `NL` s'il est donné : `gestes` (#1777) passe un caractère
+# de contrôle, pour qu'une commande sur plusieurs lignes ne se lise pas comme une seule.
 function _jval(s, pos,   out, c, n) {
   out = ""; n = length(s)
   while (pos <= n) {
     c = substr(s, pos, 1)
     if (c == "\\") {
       c = substr(s, pos+1, 1)
-      if (c == "n" || c == "t" || c == "r") out = out " "
+      if (c == "n") out = out (NL == "" ? " " : NL)
+      else if (c == "t" || c == "r") out = out " "
       else if (c == "u") { out = out "?"; pos += 4 }
       else out = out c
       pos += 2
@@ -1902,38 +1917,30 @@ function _classe(t, n, max,   i, k, best, bk, pris2, r, cles, nb) {
 AWK
 )
 
-commande_audit() {
-  local cible="" tous=0
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --tous) tous=1 ;;
-      -h | --help) usage; return 0 ;;
-      -*) printf 'Option inconnue : %s\n\n' "$1" >&2; usage >&2; return 2 ;;
-      *) cible="$1" ;;
-    esac
-    shift
-  done
-
-  [ -d "$ORCH_DIR" ] || {
-    printf '\nAucun journal d'"'"'orchestration — aucun run n'"'"'a encore tourné ici.\n\n'
-    return 0
-  }
-
-  local dirs="" d portee f
+# flux_du_journal <verbe> <tous> <run-id|""> -> les flux de session à lire, dans FLUX_LISTE
+# (« run <TAB> iid <TAB> fichier » par ligne), avec FLUX_PORTEE pour le dire. Partagé par `audit` et
+# `gestes` (#1777) : deux lectures du même journal doivent choisir les mêmes flux. Pas de sous-shell
+# (les variables globales en sortent) : l'appelant l'appelle tel quel. Code 0, liste éventuellement
+# vide, FLUX_ABSENT disant alors pourquoi (« journal » : aucun run ; « flux » : aucun flux) ; code 2 :
+# run inconnu, dit sur stderr.
+flux_du_journal() {
+  local verbe="$1" tous="$2" cible="$3" dirs="" d f id id_run vus=""
+  FLUX_LISTE=""; FLUX_PORTEE=""; FLUX_ABSENT=""
+  [ -d "$ORCH_DIR" ] || { FLUX_ABSENT=journal; return 0; }
   if [ "$tous" = 1 ]; then
     for d in "$ORCH_DIR"/*/; do
       [ -d "$d" ] || continue
       dirs="$dirs${d%/}"$'\n'
     done
-    portee="tout le journal"
+    FLUX_PORTEE="tout le journal"
   elif [ -n "$cible" ]; then
     [ -d "$ORCH_DIR/$cible" ] || {
-      printf 'journal.sh audit : run inconnu — %s\n' "$cible" >&2
+      printf 'journal.sh %s : run inconnu — %s\n' "$verbe" "$cible" >&2
       printf 'Les runs présents : %s\n' "$(ls -1 "$ORCH_DIR" 2>/dev/null | tr '\n' ' ')" >&2
       return 2
     }
     dirs="$ORCH_DIR/$cible"$'\n'
-    portee="run $cible"
+    FLUX_PORTEE="run $cible"
   else
     # Le dernier run qui porte un FLUX — et non, comme `refus`, un RÉSULTAT : un run en cours n'a
     # pas encore rendu la main, mais son `.jsonl` est déjà écrit et parfaitement mesurable. Exiger
@@ -1946,14 +1953,9 @@ commande_audit() {
         break
       done
     done
-    [ -n "$dirs" ] || {
-      printf '\nAucun flux de session dans le journal — rien à mesurer.\n\n'
-      return 0
-    }
-    portee="run $(basename "${dirs%$'\n'}")"
+    [ -n "$dirs" ] || { FLUX_ABSENT=flux; return 0; }
+    FLUX_PORTEE="run $(basename "${dirs%$'\n'}")"
   fi
-
-  local brut="" id id_run vus=""
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     id_run="$(basename "$d")"
@@ -1965,17 +1967,49 @@ commande_audit() {
       id="$(basename "$f")"; id="${id%%.*}"
       case " $vus " in *" $id_run/$id "*) continue ;; esac
       vus="$vus $id_run/$id"
-      # LC_ALL=C : une ligne de flux pèse jusqu'à des centaines de Ko, et un awk en locale UTF-8 y
-      # paie chaque `substr`/`index` en caractères ; les octets suffisent à tout ce qu'on y cherche.
-      case "$f" in
-        *.gz) brut="$brut$(gzip -dc "$f" 2>/dev/null | LC_ALL=C awk -v run="$id_run" -v iid="$id" \
-                -v IMAGE_TOK="$IMAGE_TOK_AUDIT" "$AWK_AUDIT_EXTRAIT")"$'\n' ;;
-        *)    brut="$brut$(LC_ALL=C awk -v run="$id_run" -v iid="$id" -v IMAGE_TOK="$IMAGE_TOK_AUDIT" \
-                "$AWK_AUDIT_EXTRAIT" "$f")"$'\n' ;;
-      esac
+      FLUX_LISTE="$FLUX_LISTE$id_run"$'\t'"$id"$'\t'"$f"$'\n'
     done
   done <<EOF
 $dirs
+EOF
+  return 0
+}
+
+commande_audit() {
+  local cible="" tous=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --tous) tous=1 ;;
+      -h | --help) usage; return 0 ;;
+      -*) printf 'Option inconnue : %s\n\n' "$1" >&2; usage >&2; return 2 ;;
+      *) cible="$1" ;;
+    esac
+    shift
+  done
+
+  flux_du_journal audit "$tous" "$cible" || return $?
+  case "$FLUX_ABSENT" in
+    journal)
+      printf '\nAucun journal d'"'"'orchestration — aucun run n'"'"'a encore tourné ici.\n\n'
+      return 0 ;;
+    flux)
+      printf '\nAucun flux de session dans le journal — rien à mesurer.\n\n'
+      return 0 ;;
+  esac
+
+  local portee="$FLUX_PORTEE" brut="" id_run id f
+  while IFS=$'\t' read -r id_run id f; do
+    [ -n "$f" ] || continue
+    # LC_ALL=C : une ligne de flux pèse jusqu'à des centaines de Ko, et un awk en locale UTF-8 y
+    # paie chaque `substr`/`index` en caractères ; les octets suffisent à tout ce qu'on y cherche.
+    case "$f" in
+      *.gz) brut="$brut$(gzip -dc "$f" 2>/dev/null | LC_ALL=C awk -v run="$id_run" -v iid="$id" \
+              -v IMAGE_TOK="$IMAGE_TOK_AUDIT" "$AWK_AUDIT_EXTRAIT")"$'\n' ;;
+      *)    brut="$brut$(LC_ALL=C awk -v run="$id_run" -v iid="$id" -v IMAGE_TOK="$IMAGE_TOK_AUDIT" \
+              "$AWK_AUDIT_EXTRAIT" "$f")"$'\n' ;;
+    esac
+  done <<EOF
+$FLUX_LISTE
 EOF
 
   case "$brut" in
@@ -1989,12 +2023,257 @@ EOF
   return 0
 }
 
+# --- gestes : l'ordre des gestes de clôture, ticket par ticket (#1777) ---------------------------------
+# `tests/test_audit_commandes.py` garde ce que les commandes DISENT ; `audit` mesure où passe le temps.
+# Rien ne disait ce que les sessions FONT : que `close-guard` précède le commit, que `local.sh` précède
+# le push, que `criteres-note` précède la PR. La matière est la même que celle d'`audit` — les appels
+# `Bash` du flux, dans l'ordre où ils sont partis — et l'extraction aussi : `AWK_AUDIT_EXTRAIT`.
+#
+# L'ordre ATTENDU ne se recopie pas ici : il se lit dans les blocs de code de `/ticket-ship` puis de
+# `/ticket-finish`, par le MÊME lecteur de gestes que les commandes jouées. Une étape ajoutée ou
+# déplacée dans une commande déplace l'attente sans toucher à ce script. Idée reprise de la skill
+# `skill-comply` d'ECC, sans sa génération de scénarios par LLM : les gestes de Maestro sont des
+# scripts, l'ordre se vérifie de façon déterministe. ECC n'est pas installé.
+#
+# Un écart, c'est un geste joué pour la PREMIÈRE fois avant la première fois d'un geste que l'ordre
+# met avant lui : un push parti avant `local.sh` a échappé au filet, même si `local.sh` a tourné
+# ensuite. Un geste absent n'est pas un écart — plusieurs sont conditionnels (`relecture-note` sans
+# surface visible, `reste-claude`) — mais la ligne `ordre` les donne tous, l'absence s'y lit.
+
+AWK_GESTES_FN=$(cat <<'AWK'
+# _hors_citations(s) : la commande sans ce qu'elle CITE — le contenu des chaînes entre guillemets,
+# sauf les `$(…)` d'une chaîne double, qui s'exécutent, et tout ce qui suit un `<<` (le corps d'un
+# heredoc, que `_jval` a mis sur la même ligne). Mesuré sur le transcript de #1775 : un
+# `grep -rn "…\|git push -u origin" tests/` et un script Python en heredoc y citent le push sans le
+# jouer. Le prix : un geste écrit APRÈS un heredoc, sur sa ligne d'ouverture, n'est pas vu.
+#
+# Le chemin d'un script appelé entre guillemets (`bash "$ICI/lib.sh" criteres`) se garde, guillemets
+# ôtés : c'est le geste lui-même. Une fin de ligne (NL, \034) devient `;`, sauf derrière une
+# contre-oblique, où elle continue la ligne.
+function _hors_citations(s,   out, i, n, c, st, prof) {
+  out = ""; n = length(s); st = 0; prof = 0
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (st == 1) { if (c == "'") { st = 0; out = out c }; continue }
+    if (st == 3) { if (c == "\"") st = 0; else out = out c; continue }
+    if (st == 2 && prof == 0) {
+      if (c == "\\") { i++; continue }
+      if (c == "\"") { st = 0; out = out c; continue }
+      if (c == "$" && substr(s, i + 1, 1) == "(") { prof = 1; out = out " $("; i++ }
+      continue
+    }
+    if (prof > 0) {
+      if (c == "(") prof++
+      else if (c == ")" && --prof == 0) { out = out ")"; continue }
+      out = out c; continue
+    }
+    if (c == "\\") {
+      out = out (substr(s, i + 1, 1) == "\034" ? " " : c substr(s, i + 1, 1)); i++; continue
+    }
+    if (c == "\034") { out = out ";"; continue }
+    if (c == "'") { st = 1; out = out c; continue }
+    if (c == "\"" && out ~ /(^|[ \t;&|(])bash +$/) { st = 3; continue }
+    if (c == "\"") { st = 2; out = out c; continue }
+    if (c == "<" && substr(s, i + 1, 1) == "<") {
+      if (substr(s, i + 2, 1) != "<") return out
+      out = out "<<<"; i += 2; continue
+    }
+    out = out c
+  }
+  return out
+}
+
+# _en_tete(p) : 1 si ce qui précède un mot, depuis le dernier séparateur, le laisse en POSITION DE
+# COMMANDE — rien, des affectations `VAR=…`, un enrobage (`timeout 900`, `env`, `nohup`, `time`) ou
+# un mot-clé du shell. `echo bash scripts/ci/local.sh` cite le filet, il ne le lance pas.
+function _en_tete(p,   q, mots, k, i, w) {
+  q = p
+  while (match(q, /[;&|(]/)) q = substr(q, RSTART + 1)
+  k = split(q, mots, /[ \t]+/)
+  for (i = 1; i <= k; i++) {
+    w = mots[i]
+    if (w == "" || w ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || w ~ /^-/ || w ~ /^[0-9]+[smhd]?$/) continue
+    if (w ~ /^(timeout|env|nohup|time|command|exec|if|then|else|elif|do|while|until|!|\{)$/) continue
+    return 0
+  }
+  return 1
+}
+
+# _gestes(s) : les gestes de clôture d'une ligne de commande, DANS L'ORDRE, rangés dans G[1..n] ; rend n.
+# Un geste est `<script>.sh [sous-commande]`, `git commit`, `git push` ou `gh pr ready`, en position
+# de commande (`_en_tete`) et hors citation (`_hors_citations`).
+# Sans intervalle `{n}` ni `match(s, re, arr)` : le job pytest tourne sous `mawk`.
+function _gestes(s,   n, plein, off, reste, best, bl, kind, m, tok, suite, debut) {
+  n = 0; plein = _hors_citations(s); off = 1
+  while (1) {
+    reste = substr(plein, off)
+    best = 0
+    if (match(reste, /(^|[ \t;&|(])bash +[^ \t;&|]*[A-Za-z0-9_-]+\.sh/)) {
+      best = RSTART; bl = RLENGTH; kind = "sh"
+    }
+    if (match(reste, /(^|[ \t;&|(])git( +-[cC] +('[^']*'|"[^"]*"|[^ \t;&|]+))* +(commit|push)([ \t;&|)]|$)/) \
+        && (best == 0 || RSTART < best)) { best = RSTART; bl = RLENGTH; kind = "git" }
+    if (match(reste, /(^|[ \t;&|(])gh +pr +ready([ \t;&|)]|$)/) && (best == 0 || RSTART < best)) {
+      best = RSTART; bl = RLENGTH; kind = "gh"
+    }
+    if (best == 0) return n
+    m = substr(reste, best, bl)
+    suite = substr(reste, best + bl)
+    # Le motif emporte le séparateur qui le précède : le mot commence un caractère plus loin, sauf
+    # en tête de chaîne.
+    debut = off + best - 1
+    if (substr(m, 1, 1) ~ /[ \t;&|(]/) debut++
+    off += best + bl - 1
+    if (!_en_tete(substr(plein, 1, debut - 1))) continue
+    if (kind == "sh") {
+      tok = m; sub(/.*[ \/]/, "", tok)
+      sub(/^["']/, "", suite)
+      if (match(suite, /^ +[a-z][a-z0-9-]*([ \t;&|)"']|$)/)) {
+        sub(/^ +/, "", suite); match(suite, /^[a-z][a-z0-9-]*/)
+        tok = tok " " substr(suite, 1, RLENGTH)
+      }
+    } else if (kind == "git") {
+      sub(/[ \t;&|)]$/, "", m); match(m, /[a-z]+$/)
+      tok = "git " substr(m, RSTART, RLENGTH)
+    } else tok = "gh pr ready"
+    G[++n] = tok
+  }
+}
+AWK
+)
+
+# ordre_attendu -> les gestes de clôture, un par ligne, dans l'ordre où `/ticket-ship` puis
+# `/ticket-finish` les écrivent dans leurs blocs de code ; chacun à sa PREMIÈRE apparition. Rien si
+# les commandes sont introuvables : l'appelant le dit.
+ordre_attendu() {
+  local f fichiers=""
+  for f in ticket-ship ticket-finish; do
+    [ -f "$RACINE/.claude/commands/$f.md" ] || return 0
+    fichiers="$fichiers $RACINE/.claude/commands/$f.md"
+  done
+  # shellcheck disable=SC2086  # deux chemins sans espace, sous la racine du dépôt
+  # `FNR == 1` d'abord : un bloc resté ouvert en fin de fichier ne déborde pas sur le suivant.
+  LC_ALL=C awk "$AWK_GESTES_FN"'
+    FNR == 1 { bloc = 0 }
+    /^ *(```|~~~)/ { bloc = !bloc; next }
+    !bloc { next }
+    { n = _gestes($0); for (i = 1; i <= n; i++) if (!(G[i] in vu)) { vu[G[i]] = 1; print G[i] } }
+  ' $fichiers
+}
+
+AWK_GESTES_JUGE=$(cat <<'AWK'
+# Entrée : « run <TAB> iid <TAB> t_start <TAB> commande », triée par run, ticket puis instant.
+# ATTENDU (environnement GESTES_ATTENDUS) : les gestes attendus, séparés par `|`, dans l'ordre.
+function _flush(   i, j, k, ligne, ecarts, avant, nb) {
+  if (cle == "") return
+  nt++
+  if (ng == 0) { printf "\n  #%s (run %s) — aucun geste de clôture joué\n", c_iid, c_run; sans++; return }
+  ligne = ""
+  for (i = 1; i <= ng; i++) ligne = ligne (i > 1 ? " → " : "") SEQ[i]
+  printf "\n  #%s (run %s)\n    ordre : %s\n", c_iid, c_run, ligne
+  ecarts = 0
+  for (i = 1; i <= ng; i++) {
+    k = RANG[SEQ[i]]; avant = ""; nb = 0
+    for (j = 1; j < k; j++)
+      if (ATT[j] in PREM && PREM[ATT[j]] > i) { avant = avant (nb++ ? ", " : "") ATT[j] }
+    if (nb > 0) { printf "    ✗ %s joué avant %s\n", SEQ[i], avant; ecarts++ }
+  }
+  if (ecarts == 0) printf "    ✓ ordre tenu\n"
+  else avec++
+}
+BEGIN {
+  FS = "\t"
+  na = split(ENVIRON["GESTES_ATTENDUS"], ATT, "|")
+  for (i = 1; i <= na; i++) RANG[ATT[i]] = i
+  cle = ""
+}
+{
+  if ($1 "\t" $2 != cle) {
+    _flush(); cle = $1 "\t" $2; c_run = $1; c_iid = $2; ng = 0
+    split("", PREM)
+  }
+  n = _gestes($4)
+  for (i = 1; i <= n; i++)
+    if ((G[i] in RANG) && !(G[i] in PREM)) { SEQ[++ng] = G[i]; PREM[G[i]] = ng }
+}
+END {
+  _flush()
+  printf "\n%d ticket(s) lu(s) : %d avec écart, %d sans geste de clôture.\n\n", nt, avec + 0, sans + 0
+}
+AWK
+)
+
+commande_gestes() {
+  local cible="" tous=0 attendu_seul=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --tous) tous=1 ;;
+      --attendu) attendu_seul=1 ;;
+      -h | --help) usage; return 0 ;;
+      -*) printf 'Option inconnue : %s\n\n' "$1" >&2; usage >&2; return 2 ;;
+      *) cible="$1" ;;
+    esac
+    shift
+  done
+
+  local attendu
+  attendu="$(ordre_attendu)"
+  [ -n "$attendu" ] || {
+    printf 'journal.sh gestes : aucun geste lu dans .claude/commands/ticket-ship.md et ticket-finish.md\n' >&2
+    return 1
+  }
+  if [ "$attendu_seul" = 1 ]; then
+    printf '%s\n' "$attendu" | awk '{ printf "  %2d. %s\n", NR, $0 }'
+    return 0
+  fi
+
+  flux_du_journal gestes "$tous" "$cible" || return $?
+  case "$FLUX_ABSENT" in
+    journal)
+      printf '\nAucun journal d'"'"'orchestration — aucun run n'"'"'a encore tourné ici.\n\n'
+      return 0 ;;
+    flux)
+      printf '\nAucun flux de session dans le journal — rien à relire.\n\n'
+      return 0 ;;
+  esac
+
+  # Les appels `Bash` seuls, rendus OU restés ouverts : un push parti juste avant la coupure a été
+  # joué, et c'est peut-être lui l'écart. « A » porte sa commande en 8e colonne, « O » en 6e.
+  local brut="" id_run id f
+  while IFS=$'\t' read -r id_run id f; do
+    [ -n "$f" ] || continue
+    brut="$brut$(
+      case "$f" in
+        *.gz) gzip -dc "$f" 2>/dev/null ;;
+        *)    cat "$f" ;;
+      esac | LC_ALL=C awk -v run="$id_run" -v iid="$id" -v IMAGE_TOK="$IMAGE_TOK_AUDIT" -v NL=$'\034' \
+               "$AWK_AUDIT_EXTRAIT" \
+           | LC_ALL=C awk -F'\t' -v OFS='\t' '
+               $1 == "A" && $4 == "Bash" { print $2, $3, $5, $8 }
+               $1 == "O" && $4 == "Bash" { print $2, $3, $5, $6 }')"$'\n'
+  done <<EOF
+$FLUX_LISTE
+EOF
+
+  printf '\nGestes de clôture — %s\n' "$FLUX_PORTEE"
+  printf '  attendu : %s\n' "$(printf '%s' "$attendu" | awk 'NR > 1 { printf " → " } { printf "%s", $0 }')"
+  # Un ticket sans aucun appel Bash compte aussi : on le fait entrer par une ligne vide de commande.
+  local tickets
+  tickets="$(printf '%s' "$FLUX_LISTE" | awk -F'\t' -v OFS='\t' 'NF >= 3 { print $1, $2, "-1", "" }')"
+  printf '%s\n%s\n' "$tickets" "$brut" | awk 'NF' \
+    | LC_ALL=C sort -s -t$'\t' -k1,1 -k2,2n -k3,3n \
+    | GESTES_ATTENDUS="$(printf '%s' "$attendu" | paste -sd'|' -)" \
+      LC_ALL=C awk "$AWK_GESTES_FN$AWK_GESTES_JUGE"
+  return 0
+}
+
 cmd="${1:-}"
 [ "$#" -gt 0 ] && shift
 case "$cmd" in
   gc)           commande_gc "$@" ;;
   refus)        commande_refus "$@" ;;
   audit)        commande_audit "$@" ;;
+  gestes)       commande_gestes "$@" ;;
   origine)      commande_origine "$@" ;;
   -h | --help | '') usage ;;
   *) printf 'Sous-commande inconnue : %s\n\n' "$cmd" >&2; usage >&2; exit 2 ;;
