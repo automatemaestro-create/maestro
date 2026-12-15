@@ -35,8 +35,10 @@ pour les refus gratuits, pas même une lecture (règle de `gl_reste_claude`).
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -302,6 +304,40 @@ def test_rejoue_a_lidentique_il_necrit_rien(forge: Depot) -> None:
     assert "déjà" in acheve.stdout
     assert empreinte in acheve.stdout
     assert len(notes_postees(forge, "71")) == avant, "aucun second commentaire"
+
+
+def avec_le_releve_des_affaiblissements(forge: Depot) -> dict[str, str]:
+    """Le dépôt jetable reçoit `weakenings.py` là où `lib.sh` le cherche (#1775), et le `PATH` de
+    l'interpréteur qui joue la suite : le dépôt jetable n'a pas de venv."""
+    cible = forge.racine / "scripts" / "ci" / "weakenings.py"
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    cible.write_bytes((RACINE / "scripts" / "ci" / "weakenings.py").read_bytes())
+    forge.git("add", "-A")
+    forge.git("commit", "--quiet", "-m", "chore: le relevé des affaiblissements")
+    chemins = [str(forge.fauxbin), str(Path(sys.executable).parent)]
+    return {"PATH": os.pathsep.join([*chemins, os.environ.get("PATH", "")])}
+
+
+def test_le_constat_porte_les_affaiblissements_du_diff(forge: Depot) -> None:
+    """#1775 : une dérogation ajoutée par la branche se lit dans le constat de clôture, à côté de la
+    confrontation, avec son fichier et sa ligne — et ne change rien au verdict du verbe."""
+    reglages = avec_le_releve_des_affaiblissements(forge)
+    forge.commit("relache.py", "x = 1  # noqa: E501\n", "feat: une dérogation\n\nRefs #60")
+    forge.pose_etat(graphql=[regle_criteres("73", CORPS_TROIS)])
+    acheve = forge.lib("criteres-note", "73", constat(forge, CONSTAT_COMPLET), reglages=reglages)
+    assert acheve.returncode == 0, acheve.stdout + acheve.stderr
+    corps = corps_poste(forge, "73")
+    assert "### Affaiblissements du diff" in corps
+    assert "| dérogation ajoutée | `relache.py:1` | noqa E501 |" in corps
+    assert corps.index("aucun refus n'est écrit") < corps.index("### Affaiblissements du diff")
+
+
+def test_un_diff_qui_n_affaiblit_rien_ne_dit_rien_au_constat(forge: Depot) -> None:
+    reglages = avec_le_releve_des_affaiblissements(forge)
+    forge.pose_etat(graphql=[regle_criteres("74", CORPS_TROIS)])
+    acheve = forge.lib("criteres-note", "74", constat(forge, CONSTAT_COMPLET), reglages=reglages)
+    assert acheve.returncode == 0, acheve.stdout + acheve.stderr
+    assert "Affaiblissements" not in corps_poste(forge, "74")
 
 
 def test_un_constat_enrichi_sajoute_au_lieu_decraser(forge: Depot) -> None:

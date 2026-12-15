@@ -392,6 +392,31 @@ fichiers_modifies() {
   } | tr -d '"' | grep -v '^[[:space:]]*$' | sort -u
 }
 
+# Ce que le diff AFFAIBLIT dans le filet (#1775) : un test retiré, un skip, un noqa, une clé de lint
+# ou de typage relâchée. Dit avant le verdict et JAMAIS compté dans le verdict : le diff peut avoir
+# raison, c'est une personne qui en juge (« les mécanismes disent, la décision reste humaine »).
+# Un diff qui n'affaiblit rien ne fait rien afficher. La détection lit du TOML et l'arbre syntaxique
+# de Python, ce que le shell ne sait pas faire sans se tromper : elle vit dans `weakenings.py`.
+# Un relevé impossible se DIT — un silence passerait pour « rien d'affaibli ».
+signale_affaiblissements() {
+  local script="$RACINE/scripts/ci/weakenings.py" python sortie
+  [ -f "$script" ] || return 0
+  base_de_la_branche
+  [ -n "$BASE_DIFF" ] || return 0
+  python="$(venv_bin python)" || {
+    printf '%sAffaiblissements du diff non relevés%s — python du venv absent (bash scripts/setup.sh).\n\n' \
+      "$C_Y" "$C_0"
+    return 0
+  }
+  if ! sortie="$("$python" "$script" --root "$RACINE" --base "$BASE_DIFF" 2>&1)"; then
+    printf '%sAffaiblissements du diff non relevés%s — %s\n\n' "$C_Y" "$C_0" "$(printf '%s' "$sortie" | tail -1)"
+    return 0
+  fi
+  [ -n "$sortie" ] || return 0
+  printf '%s%s%s\n' "$C_Y" "$(printf '%s' "$sortie" | head -1)" "$C_0"
+  printf '%s\n\n' "$(printf '%s\n' "$sortie" | tail -n +2)"
+}
+
 # --- Exécution d'un job ----------------------------------------------------------------------------
 # Chaque job_* renvoie : 0 vert · 1 ÉCHEC dur · 2 non jouable (outil absent) · 3 hors périmètre.
 # Il pose DETAIL (une ligne, affichée à côté du statut) ; sa sortie complète va dans $JOURNAL,
@@ -1484,6 +1509,7 @@ redit_le_vert() {
     printf '%sPérimètre réduit%s — pytest n'\''a joué que les suites concernées par le diff, sans seuil\n' "$C_Y" "$C_0"
     printf 'de couverture. La suite entière : « --complet » ici, ou le pipeline de la PR (docs/10 §8).\n\n'
   fi
+  signale_affaiblissements
   printf '%sVerdict : VERT (déjà rendu)%s — rejouer quand même : bash scripts/ci/local.sh --rejouer\n' \
     "$C_G" "$C_0"
 }
@@ -1753,6 +1779,7 @@ EOF
   fi
   printf 'Rattrapage : bash scripts/setup.sh --only %s — rien n'\''est installé dans le dos ici.\n\n' "$etapes"
 fi
+signale_affaiblissements
 
 if [ "$NB_ECHECS" -gt 0 ]; then
   printf '%sVerdict : ÉCHEC%s — %d job(s) rouge(s). La CI rendrait le même verdict : corriger avant de pousser.\n' \

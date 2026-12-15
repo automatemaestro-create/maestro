@@ -2985,6 +2985,37 @@ gl_criteres_tests_nommes() {
 # depuis sa base commune avec `origin/main`, travail non commité et fichiers nouveaux compris. C'est
 # sur lui que se pose la question de l'exercice (`gl_exercice_touches`). Code 1 si la base est
 # introuvable.
+# gl_affaiblissements_du_diff -> le tableau markdown des affaiblissements du diff (#1775), rendu par
+# `scripts/ci/weakenings.py` contre la même base que la confrontation ; vide s'il n'y en a aucun.
+#
+# Python, par exception au parti pris du fichier (parsing en shell pur) : il faut lire du TOML et
+# l'arbre syntaxique de Python, ce que le shell ne fait pas sans se tromper. Le script vit à côté
+# de ce fichier dans le dépôt ; un relevé IMPOSSIBLE (pas d'interpréteur, échec du script) se dit
+# dans la note, car un silence s'y lirait « rien d'affaibli ». Jamais bloquant.
+gl_affaiblissements_du_diff() {
+  local script="$GL_ICI/../ci/weakenings.py" racine base python candidat sortie
+  [ -f "$script" ] || return 0
+  base="$(gl_criteres_base)" || return 0
+  racine="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  for candidat in "$racine/.venv/Scripts/python.exe" "$racine/.venv/bin/python"; do
+    if [ -x "$candidat" ]; then python="$candidat"; break; fi
+  done
+  if [ -z "$python" ]; then
+    for candidat in python python3; do
+      if command -v "$candidat" >/dev/null 2>&1; then python="$candidat"; break; fi
+    done
+  fi
+  if [ -z "$python" ]; then
+    printf '### Affaiblissements du diff\n\nNon relevés : aucun interpréteur Python sur ce poste.\n'
+    return 0
+  fi
+  if ! sortie="$("$python" "$script" --root "$racine" --base "$base" --markdown 2>&1)"; then
+    printf '### Affaiblissements du diff\n\nNon relevés : %s\n' "$(printf '%s' "$sortie" | tail -1)"
+    return 0
+  fi
+  printf '%s' "$sortie"
+}
+
 gl_criteres_chemins_du_diff() {
   local base
   base="$(gl_criteres_base)" || return 1
@@ -3355,6 +3386,11 @@ gl_criteres_note() {
       if ($5 != "") printf " · exercice %s", $5
     }')"
     corps_note="$(cat "$fichier")"
+    # Ce que le diff affaiblit dans le filet (#1775), à côté de la confrontation : rien quand il
+    # n'affaiblit rien. Ajouté AVANT l'empreinte, qui change donc quand le diff change.
+    local affaiblissements
+    affaiblissements="$(gl_affaiblissements_du_diff)"
+    [ -z "$affaiblissements" ] || corps_note="$(printf '%s\n\n%s' "$corps_note" "$affaiblissements")"
   fi
 
   local empreinte
