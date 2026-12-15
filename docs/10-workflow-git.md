@@ -9002,6 +9002,92 @@ un quart de temps de plus : 13,4 s contre 10,7 s sur les dix-sept sessions du 27
 > commande ; et `MAESTRO_AUDIT_FIN_RUN=0` l'**éteint**, sans rien retirer d'autre. Une quatrième
 > vérifie l'**ordre** : à l'instant où l'audit est écrit, le flux du ticket est déjà en `.jsonl.gz`.
 
+### 11.12bis Les gestes de clôture ont-ils été joués dans l'ordre — `journal.sh gestes` (#1777)
+
+`tests/test_audit_commandes.py` garde ce que les commandes **disent** : budget, inventaires,
+chaînages. `journal.sh audit` mesure **où passe le temps**. Rien ne vérifiait ce que les sessions
+**font** : que `close-guard` précède le commit, que `local.sh` précède le push, que `criteres-note`
+précède la PR. La matière est celle d'`audit` : les appels `Bash` du flux `<iid>.jsonl`, compressé
+ou non, dans l'ordre où ils sont partis.
+
+```bash
+bash scripts/orchestrate/journal.sh gestes            # le dernier run qui porte un flux
+bash scripts/orchestrate/journal.sh gestes <run-id>   # un run précis
+bash scripts/orchestrate/journal.sh gestes --tous     # tout le journal
+bash scripts/orchestrate/journal.sh gestes --attendu  # l'ordre attendu, tel que les commandes l'écrivent
+```
+
+L'idée vient de la skill `skill-comply` d'ECC (Everything Claude Code), qui contrôle l'ordre réel des
+appels d'outils. On n'en garde pas la génération de scénarios par LLM : les gestes de Maestro sont
+des scripts, l'ordre se vérifie de façon **déterministe**. ECC n'est pas installé.
+
+**L'ordre attendu se lit, il ne se recopie pas.** Il sort des blocs de code de `/ticket-ship` puis de
+`/ticket-finish`, chaque geste à sa première apparition, par le **même** lecteur que les commandes
+jouées. Une étape déplacée dans une commande déplace l'attente sans toucher au script. C'est pour
+cela que le push de l'étape 7 de `/ticket-finish` est passé dans un bloc de code : écrit en ligne, il
+manquait à l'ordre. Au 15/12/2026, l'ordre lu compte 18 gestes, de `close-guard` à
+`cleanup-merged`.
+
+**Ce qui compte pour un geste** : `<script>.sh [sous-commande]`, `git commit`, `git push` ou
+`gh pr ready`.
+
+* Le geste est **en position de commande** : en tête d'un segment, ou derrière des affectations, un
+  enrobage (`timeout 900`, `env`, `nohup`) ou un mot-clé du shell.
+* Il n'est **pas cité** : le contenu des chaînes entre guillemets est écarté, sauf leurs `$(…)` ;
+  le corps d'un heredoc aussi.
+* Ainsi, `echo bash scripts/ci/local.sh`, un `grep "…\|git push -u origin"` ou un script Python en
+  heredoc ne jouent rien : les trois se trouvent dans le transcript de #1775.
+* Une commande sur plusieurs lignes se lit **ligne par ligne**. L'extraction d'`audit` met une
+  espace à chaque fin de ligne ; `gestes` lui demande à la place un séparateur, qui ne change rien
+  pour `audit`.
+
+**Un écart** est un geste joué pour la **première** fois avant la première fois d'un geste que
+l'ordre met avant lui. Il se lit « ✗ B joué avant A1, A2 ».
+
+* Un push parti avant `local.sh` a échappé au filet, même si `local.sh` a tourné ensuite.
+* Un appel resté **ouvert**, parce que la session est morte pendant l'appel, compte comme joué.
+* Un geste **absent** n'est pas un écart, car plusieurs sont conditionnels (`relecture-note` sans
+  surface visible, `reste-claude`). La ligne `ordre` les donne tous joués, si bien que l'absence s'y
+  lit.
+
+**Lecture d'une vraie session.** Ce poste n'a aucun run. On a donc lu le transcript de la session
+interactive qui a livré #1775, coupé de `worktree.sh ensure 1775` à `worktree.sh gc --iid 1775`
+(1 127 lignes) et placé dans un journal jetable.
+
+* Le relevé rend 16 gestes et **un écart** : `local.sh` joué avant `criteres-note`.
+* Une lecture indépendante du même fichier, en Python, le confirme : `local.sh` est parti à
+  15:28:47 et `criteres-note` à 15:42:35.
+* La session avait bien lancé le filet avant d'écrire son constat. Ce n'est pas une faute de
+  processus visible ailleurs : la PR et la CI sont parties après les deux.
+
+**Limites connues** :
+
+* un geste écrit **après** l'ouverture d'un heredoc, sur la même ligne, n'est pas vu ;
+* un script se reconnaît à son **nom de base** : un autre `local.sh` compterait pour le filet ;
+* les appels d'un sous-agent comptent comme ceux de la session ;
+* une session interactive n'est pas dans le journal : seuls les runs le sont.
+
+> **Tests** (`tests/test_journal_gestures.py`, sur des flux fabriqués et sur les deux vraies
+> commandes) :
+>
+> * l'ordre attendu tient les trois ordres du ticket, et suit une étape qu'on déplace dans la
+>   commande ;
+> * un ordre tenu est dit tenu ;
+> * un push avant le filet est nommé avec les trois gestes qu'il a devancés ;
+> * un geste rejoué est jugé sur sa première fois : c'est le cas réel de #1775 ;
+> * un flux `.gz` se lit comme le clair ;
+> * les citations ne jouent rien ;
+> * une commande sur plusieurs lignes et un appel resté ouvert comptent ;
+> * un ticket sans geste est compté ;
+> * un run inconnu est refusé.
+>
+> Contre-épreuves faites :
+>
+> * citations non écartées : 2 tests rougissent ;
+> * sans séparateur de ligne : 1 test rougit ;
+> * position de commande non exigée : 1 test rougit ;
+> * jugement sur la dernière occurrence au lieu de la première : 1 test rougit.
+
 ### 11.13 Aucun banc dans un run (#1572, docs/47 et docs/52)
 
 Un run ne joue **aucun** banc, ni en fin de run ni ailleurs, et son en-tête n'en annonce aucun :

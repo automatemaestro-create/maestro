@@ -121,11 +121,14 @@ merge), arrête-toi et demande si un point n'est pas clair.
    `3` : au résumé. `4` : au résumé avec les fichiers, et propose le rebase à l'utilisateur ; sans
    réponse, pousse quand même. **Ne rebase jamais de toi-même** (force-push, docs/10 §6).
 
-7. **Pousse la branche.** `git push -u origin <nom-de-la-branche>`, nom lu à l'étape 1, jamais une
-   substitution `$(…)`. Jamais `--force` : un push rejeté, arrête-toi et explique pourquoi. Bloqué
-   sur des identifiants (Windows) : `GIT_TERMINAL_PROMPT=0 git -c credential.helper='' -c
-   credential.helper='!gh auth git-credential' push -u origin <nom-de-la-branche>` ; ce repli
-   refusé (#235), signale-le, sans variante inventée.
+7. **Pousse la branche.** Au nom lu à l'étape 1, jamais par `$(…)` :
+   ```
+   git push -u origin <nom-de-la-branche>
+   ```
+   Jamais `--force` : un push rejeté, arrête-toi et dis pourquoi. Identifiants bloqués (Windows) :
+   `GIT_TERMINAL_PROMPT=0 git -c credential.helper='' -c credential.helper='!gh auth
+   git-credential' push -u origin <nom-de-la-branche>` ; ce repli refusé (#235), signale-le, sans
+   variante inventée.
 
 8. **La description de la PR s'écrit dans un fichier**, jamais sur la ligne de commande.
    1. PR déjà ouverte ? `bash scripts/gitlab/lib.sh mr-iid` (code 1 si aucune).
