@@ -4108,6 +4108,30 @@ s'atteste par un **compte de sondages**, jamais par un chronomètre, exactement 
 > même bruit. C'est la même phrase que #745, prise par l'autre bout : *un filet qui ment est pire
 > que pas de filet*.
 
+**Ce que le diff affaiblit se dit, sans compter dans le verdict (#1775).** Un diff peut satisfaire
+un contrôle en relâchant ce contrôle : un test retiré, un `skip`/`xfail`/`.only`, un `# noqa` ou
+un `# type: ignore`, une clé de `[tool.ruff]`/`[tool.mypy]`/`[tool.coverage]`, de `tsconfig` ou
+d'eslint relâchée, un `--cov-fail-under` abaissé, un `continue-on-error` ou un `|| true` dans un
+workflow. `scripts/ci/weakenings.py` les relève contre la base de la branche, travail non commité
+compris. `local.sh` les imprime avant son verdict, sur les deux chemins (filet joué, vert
+reconduit), et `criteres-note` les ajoute au constat de clôture. Chaque ligne porte
+`fichier:ligne`. Un diff qui n'affaiblit rien ne fait rien dire, et un relevé impossible se dit
+(« non relevés : … »), parce qu'un silence se lirait « rien d'affaibli ». **Rien ne bloque** : un
+test retiré peut être le bon geste, c'est une personne qui en juge. Les `noqa` déjà comptés par un
+cliquet (C901, S110, S112) ne sont pas comptés deux fois. Le sens d'une clé de configuration se lit
+dans sa définition documentée (une règle retirée de `select`, une entrée ajoutée à `ignore`,
+`strict` coupé, un `max-*` relevé). Une clé de sens inconnu est dite « sens non classé » plutôt
+que tue. Ce qui **se déplace** d'un fichier à l'autre du diff (un test, un `noqa`, un skip) n'est
+ni retiré ni ajouté. Un test **renommé** ne se rapproche pas sans lire la prose, et la traduction
+anglaise d'un paquet renomme tous ses tests. Chaque fichier se juge donc sur son propre compte :
+s'il perd plus de noms de tests qu'il n'en gagne, chaque nom perdu est dit ; s'il en gagne autant,
+une seule ligne le dit, à vérifier, avec le premier nom. Un fichier supprimé se compare aux noms des
+fichiers que le diff crée. Mesuré sur les 60 derniers commits de `main` au 2026-12-15 : 113 lignes
+sur 32 commits (42 tests désactivés, 41 dérogations, 30 tests disparus), contre 808 lignes avant
+ce bilan, dont jusqu'à 212 pour la seule traduction d'un paquet. Limites connues : un cas de `parametrize` retiré n'est pas vu, et un marqueur JS ou shell
+cité dans une chaîne compte. Le mode d'échec vient de la skill `loop-design-check` d'ECC, qui le
+bloque par un hook ; ici, on le nomme.
+
 
 ### 8.4bis Itérer sur une suite : le lanceur, et où jouer selon la famille (#405)
 
