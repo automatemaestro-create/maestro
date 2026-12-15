@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from agreed_text_fallback import text_by_design
@@ -474,6 +475,17 @@ def test_endpoint_sans_recurrence_prouvee_422_et_rien_d_ecrit(tmp_path):
     assert reponse.status_code == 422
     assert "aucune récurrence prouvée sur les 2 runs" in reponse.json()["detail"]
     assert depot.numeros_propositions("developpeur") == ()
+
+
+def test_la_doc_redit_la_limite_avec_ce_qui_reste():
+    """docs/22 ne dit plus « un seul run » ; elle dit la voie multi-runs et ce qui reste (#1776)."""
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "22-auto-amelioration-playbooks.md")
+    texte = doc.read_text(encoding="utf-8")
+    limites = texte.split("## 6. Limites connues", 1)[1]
+
+    assert "L'analyse ne lit que les échecs d'un seul run" not in texte
+    assert "**La récurrence est jugée, pas reconnue** (#1776" in limites
+    assert '"run_ids"' in texte and "RECURRENCE:" in texte
 
 
 # ------------------------------------------------------------- bout en bout (#137)
