@@ -10,7 +10,8 @@
 - **#1306** : le fournisseur d'un agent est honoré, ou le run le dit ;
 - **#1307** : un agent travaille avec n'importe quel fournisseur, en quatre lots (#1308 à #1311) ;
 - **#1312** : le contrat de l'adaptateur Claude se vérifie ;
-- **#1313** : le serveur MCP navigateur a une version connue.
+- **#1313** : le serveur MCP navigateur a une version connue ;
+- **#1772** : tous les serveurs MCP de la bibliothèque lancés par `npx`/`uvx` ont une version figée, vue tourner (§8).
 
 ---
 
@@ -123,3 +124,96 @@ Une montée qui la rougit ne passe pas : le contrat rompu se corrige dans l'adap
 | SDK `claude-agent-sdk` | CLI `claude` embarqué | Suite verte le | Ce qu'elle a nommé |
 |---|---|---|---|
 | 0.2.159 | 2.1.281 | 2026-11-17 | le plafond de tours n'est pas typé (#1305) |
+
+## 8. Les serveurs MCP de la bibliothèque, à version figée (#1772)
+
+<!-- documentation: développement -->
+
+**La règle.** Un serveur de la bibliothèque lancé par `npx` ou `uvx` se lance à une **version
+exacte**, jamais nue, jamais `@latest`, jamais en plage. Elle étend à toute l'allowlist celle que
+#1313 a posée pour le navigateur : une version prise au lancement fait tourner sous chaque tâche un
+code que personne n'a vu. Ce n'est pas le verrou que §0 refuse : il sert la reproductibilité et la
+chaîne d'approvisionnement, pas un comportement.
+
+**Comment c'est gardé.** `tests/test_mcp_pinning.py` lit, sans rien exécuter, chaque entrée `stdio`
+lancée par `npx`/`uvx`, dans le seed de `maestro/agents/mcp_registry.py` et dans `core/mcp/*.json`
+(17 entrées au 15/12/2026). Il classe chaque référence de paquet :
+
+* **épinglée** : `nom@1.2.3`, ou `nom==1.2.3` pour `uvx` ;
+* **flottante** : nom nu, `@latest`, étiquette, plage.
+
+Une flottante qui n'est pas dans l'inventaire du test fait échouer la suite. Leur nombre est un
+cliquet (`FLOATING_SHIPPED`, `tests/cliquet.py`) qui ne remonte jamais.
+
+L'idée de classer les références sans rien exécuter vient de la skill `mcp-dependency-review` d'ECC
+(Everything Claude Code). ECC n'est pas installé.
+
+**Une version épinglée est une version vue tourner.** `scripts/mcp/probe_server.py` lance l'entrée
+telle que le seed la déclare et envoie `initialize`, `notifications/initialized` puis `tools/list`.
+Il ne lit aucun secret : chaque `${VAR}` vaut `probe-placeholder`. Les sondes du 15/12/2026 ont
+tourné dans un conteneur jetable `node:22-bookworm-slim` (Node 22.24.0), la base de l'image du mode
+isolé ([docs/17](./17-isolation-execution.md)) :
+
+| Entrée | Paquet épinglé | Publié le | Le serveur dit | Outils |
+|---|---|---|---|---|
+| `gitlab` | `@zereight/mcp-gitlab@3.2.1` | 2026-12-15 | `zereight-gitlab-mcp-server` 3.2.1 | 27 |
+| `slack`, et `core/mcp/devops.json` | `@modelcontextprotocol/server-slack@2025.4.25` | 2025-04-25 | `Slack MCP Server` 1.0.0 | 8 |
+| `supabase` | `@supabase/mcp-server-supabase@0.21.0` | 2026-11-26 | `supabase` 0.21.0 | 37 |
+| `context7` | `@upstash/context7-mcp@4.9.9` | 2026-12-10 | `Context7` 4.9.9 | 2 |
+| `brave-search` | `@modelcontextprotocol/server-brave-search@0.6.2` | 2024-12-04 | `example-servers/brave-search` 0.1.0 | 2 |
+| `tavily` | `tavily-mcp@0.2.22` | 2026-08-05 | `tavily-mcp` 0.2.22 | 5 |
+| `exa` | `exa-mcp-server@3.5.2` | 2026-12-13 | `exa-search-server` 3.5.2 | 3 |
+| `firecrawl` | `firecrawl-mcp@3.43.1` | 2026-12-10 | `firecrawl-fastmcp` 3.43.1 | 39 |
+| `google-maps` | `@modelcontextprotocol/server-google-maps@0.6.2` | 2024-12-04 | `mcp-server/google-maps` 0.1.0 | 7 |
+| `memory` | `@modelcontextprotocol/server-memory@2.2.3` | 2026-12-05 | `memory-server` 2.2.3 | 9 |
+| `sequential-thinking` | `@modelcontextprotocol/server-sequential-thinking@2.2.1` | 2026-12-05 | `sequential-thinking-server` 2.2.1 | 1 |
+
+Les deux entrées déjà figées avant ce ticket ne changent pas : `figma-pont`
+(`cursor-talk-to-figma-mcp@0.3.5`) et `playwright` (`VERSION_PLAYWRIGHT_MCP`, #1313).
+
+**Inventaire des flottantes**, avec leur raison :
+
+* `fetch` (`uvx mcp-server-fetch`) : `uv` n'est installé ni sur ce poste ni dans l'image du mode
+  isolé (node et python3 seulement). Aucune version n'a donc été vue tourner sur la vraie stack.
+* `git` (`uvx mcp-server-git`) : même raison.
+* `time` (`uvx mcp-server-time`) : même raison.
+
+En mode isolé, ces trois entrées ne peuvent pas démarrer du tout, faute de `uvx` dans l'image. C'est
+un constat, hors de ce ticket.
+
+**Monter une version d'un cran** :
+
+1. Changer la version dans le seed, ou dans `core/mcp/*.json`.
+2. Jouer la sonde :
+   `.venv/Scripts/python.exe scripts/mcp/probe_server.py <id> --docker node:22-bookworm-slim`.
+3. Elle doit rendre `"ok": true`, avec le nom du serveur et ses outils.
+4. Rejouer toutes les entrées figées d'un coup, par la suite opt-in, que la CI saute :
+   `env MAESTRO_TESTS_MCP_PROBE=1 .venv/Scripts/python.exe -m pytest tests/test_mcp_pinning.py -k answers`.
+   Jouée le 15/12/2026 : 13 passés, `figma-pont` et `playwright` compris, en 3 min 33 s.
+5. Reporter la ligne au tableau ci-dessus, dans la même PR.
+
+Une sonde qui échoue ne monte pas : on garde la version d'avant.
+
+**Version ou empreinte ?** La question était ouverte sur le ticket. Elle se tranche pour la version.
+
+* `npx` n'a aucune option pour vérifier une empreinte attendue. Il vérifie seulement le paquet reçu
+  contre l'empreinte que le registre lui sert.
+* Le registre npm interdit de réutiliser un couple nom + version, même après un retrait
+  ([politique de retrait npm](https://docs.npmjs.com/policies/unpublish/)). Une version figée
+  désigne donc toujours le même contenu. Au pire elle disparaît, et le lancement échoue sans rien
+  cacher.
+* Ce qu'une empreinte ajouterait, c'est une protection contre un registre compromis. Elle demande
+  un installeur avec un fichier de verrouillage, et non `npx` : c'est un autre ticket, s'il se pose
+  un jour.
+
+**Limites connues :**
+
+* La sonde prouve le démarrage et la liste des outils, avec un secret factice. Le chemin
+  authentifié (un vrai appel à GitLab, Slack…) n'a pas été exercé.
+* `@zereight/mcp-gitlab@3.2.1` a été publiée le jour même de l'épinglage. Figer une version ne la
+  rend pas relue : cela garantit seulement que c'est toujours la même.
+* Trois paquets sont marqués dépréciés sur npm : `server-slack`, `server-brave-search` et
+  `server-google-maps`. Leur version figée est la dernière publiée, et le registre ne la changera
+  plus. Les remplacer est une autre question.
+* Une entrée **admise** depuis le registre officiel (#678) est figée à sa version d'admission par
+  `mcp_traduction`. C'est une donnée d'installation, que cette suite ne lit pas.

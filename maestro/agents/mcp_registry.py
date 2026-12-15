@@ -440,8 +440,9 @@ class EntreeRegistre:
     qu'il portait déjà en dur dans `to_dict()`. Les quatre autres sont les
     signaux que **seul l'amont** fournit (la version épinglée, le dépôt, le
     statut `active`/`deprecated`, la date de publication) et restent vides sur
-    une entrée curée, dont ils ne diraient rien : le seed n'épingle pas de
-    version, c'est la revue de code qui le date.
+    une entrée curée, dont ils ne diraient rien. La version d'une entrée curée
+    vit dans ses `args` : depuis #1772, tout paquet lancé par `npx`/`uvx` y est
+    figé à une version vue tourner (docs/44 §8, `tests/test_mcp_pinning.py`).
 
     ⚠ `publie_le` est un horodatage **d'amont**, pas une date de revue : il dit
     quand l'éditeur a publié *cette version-là*, ce qui est le seul des quatre
@@ -1318,7 +1319,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "@zereight/mcp-gitlab"),
+        args=("-y", "@zereight/mcp-gitlab@3.2.1"),
         env={
             "GITLAB_PERSONAL_ACCESS_TOKEN": "${GITLAB_TOKEN}",
             "GITLAB_TOOLSETS": "issues",
@@ -1339,7 +1340,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "@modelcontextprotocol/server-slack"),
+        args=("-y", "@modelcontextprotocol/server-slack@2025.4.25"),
         env={
             "SLACK_BOT_TOKEN": "${SLACK_BOT_TOKEN}",
             "SLACK_TEAM_ID": "${SLACK_TEAM_ID}",
@@ -1538,7 +1539,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "@supabase/mcp-server-supabase@latest"),
+        args=("-y", "@supabase/mcp-server-supabase@0.21.0"),
         env={"SUPABASE_ACCESS_TOKEN": "${SUPABASE_ACCESS_TOKEN}"},
         tags=("base-de-donnees", "postgres", "backend", "sql", "donnees"),
         secrets=_secrets(
@@ -1652,7 +1653,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="sans_secret",
         transport="stdio",
         commande="npx",
-        args=("-y", "@upstash/context7-mcp"),
+        args=("-y", "@upstash/context7-mcp@4.9.9"),
         tags=("documentation", "reference", "bibliotheques", "api", "veille"),
         procedure_url="https://github.com/upstash/context7",
         editeur="Upstash",
@@ -1683,7 +1684,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "@modelcontextprotocol/server-brave-search"),
+        args=("-y", "@modelcontextprotocol/server-brave-search@0.6.2"),
         env={"BRAVE_API_KEY": "${BRAVE_API_KEY}"},
         tags=("recherche", "web", "veille", "actualites"),
         secrets=_secrets(
@@ -1703,7 +1704,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "tavily-mcp"),
+        args=("-y", "tavily-mcp@0.2.22"),
         env={"TAVILY_API_KEY": "${TAVILY_API_KEY}"},
         tags=("recherche", "web", "veille", "sources", "extraction"),
         secrets=_secrets(("TAVILY_API_KEY", "Clé de l'API Tavily (tvly-…)", True)),
@@ -1719,7 +1720,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "exa-mcp-server"),
+        args=("-y", "exa-mcp-server@3.5.2"),
         env={"EXA_API_KEY": "${EXA_API_KEY}"},
         tags=("recherche", "web", "semantique", "veille"),
         secrets=_secrets(("EXA_API_KEY", "Clé de l'API Exa", True)),
@@ -1738,7 +1739,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "firecrawl-mcp"),
+        args=("-y", "firecrawl-mcp@3.43.1"),
         env={"FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY}"},
         tags=("web", "scraping", "crawl", "extraction", "markdown"),
         secrets=_secrets(("FIRECRAWL_API_KEY", "Clé de l'API Firecrawl (fc-…)", True)),
@@ -1816,7 +1817,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="token_statique",
         transport="stdio",
         commande="npx",
-        args=("-y", "@modelcontextprotocol/server-google-maps"),
+        args=("-y", "@modelcontextprotocol/server-google-maps@0.6.2"),
         env={"GOOGLE_MAPS_API_KEY": "${GOOGLE_MAPS_API_KEY}"},
         tags=("cartes", "geocodage", "itineraires", "lieux"),
         secrets=_secrets(
@@ -1837,7 +1838,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="sans_secret",
         transport="stdio",
         commande="npx",
-        args=("-y", "@modelcontextprotocol/server-memory"),
+        args=("-y", "@modelcontextprotocol/server-memory@2.2.3"),
         tags=("memoire", "graphe", "connaissances", "persistance", "contexte"),
         procedure_url="https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
         editeur="Serveur de référence MCP",
@@ -1853,7 +1854,7 @@ SEED: tuple[EntreeRegistre, ...] = (
         mode_auth="sans_secret",
         transport="stdio",
         commande="npx",
-        args=("-y", "@modelcontextprotocol/server-sequential-thinking"),
+        args=("-y", "@modelcontextprotocol/server-sequential-thinking@2.2.1"),
         tags=("raisonnement", "planification", "reflexion", "methode"),
         procedure_url="https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
         editeur="Serveur de référence MCP",

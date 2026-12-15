@@ -77,7 +77,7 @@ au strict besoin du pilote** :
       "nom": "gitlab",
       "type": "stdio",
       "commande": "npx",
-      "args": ["-y", "@zereight/mcp-gitlab"],
+      "args": ["-y", "@zereight/mcp-gitlab@3.2.1"],
       "env": {
         "GITLAB_PERSONAL_ACCESS_TOKEN": "${GITLAB_TOKEN}",
         "GITLAB_TOOLSETS": "issues",

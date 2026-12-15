@@ -86,7 +86,7 @@ locale stdio via `npx`) :
       "nom": "slack",
       "type": "stdio",
       "commande": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-slack"],
+      "args": ["-y", "@modelcontextprotocol/server-slack@2025.4.25"],
       "env": {
         "SLACK_BOT_TOKEN": "${SLACK_BOT_TOKEN}",
         "SLACK_TEAM_ID": "${SLACK_TEAM_ID}"
