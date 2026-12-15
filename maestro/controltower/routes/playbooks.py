@@ -13,7 +13,12 @@ from maestro.agents.catalog import Agent
 from maestro.agents.configuration import ConfigurationAgents
 from maestro.agents.lexique_playbook import lexique_dict
 from maestro.agents.playbooks import PLAYBOOK_DEFAUTS, PlaybookDefaut
-from maestro.controltower.auto_amelioration import RevisionIndisponible, echecs_du_run
+from maestro.controltower.auto_amelioration import (
+    AucuneRecurrence,
+    RevisionIndisponible,
+    echecs_des_runs,
+    echecs_du_run,
+)
 from maestro.controltower.routes.communs import _config, _personnalise_ou_none, au_compte_du_projet
 from maestro.controltower.routes.contexte import Contexte, Ctx
 from maestro.controltower.routes.requetes import (
@@ -342,6 +347,12 @@ async def proposer_playbook(
     state = ctx.state
     cfg = _config(ctx, projet)
     _exige_playbook_connu(ctx, agent, cfg)
+    if bool(requete.run_id) == bool(requete.run_ids):
+        raise HTTPException(
+            status_code=422, detail="donner run_id (un run) ou run_ids (plusieurs), pas les deux."
+        )
+    if requete.run_ids:
+        return await _proposer_sur_recurrence(ctx, cfg, agent, requete.run_ids)
     execution = state.execution(requete.run_id)
     if execution is None:
         raise HTTPException(
@@ -367,6 +378,35 @@ async def proposer_playbook(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return proposition.to_dict()
 
+
+
+async def _proposer_sur_recurrence(
+    ctx: Contexte, cfg: ConfigurationAgents, agent: str, run_ids: list[str]
+) -> dict[str, Any]:
+    """La proposition sur plusieurs runs (#1776) : les échecs qui reviennent, et leurs preuves.
+
+    404 si un run est inconnu, 422 si moins de deux runs portent un échec de l'agent ou si
+    aucune récurrence déclarée ne tient, 502 si la génération échoue. Rien n'est écrit hors
+    du succès.
+    """
+    runs = list(dict.fromkeys(run_ids))
+    inconnus = [run for run in runs if ctx.state.execution(run) is None]
+    if inconnus:
+        raise HTTPException(
+            status_code=404, detail=f"exécution(s) inconnue(s) : {', '.join(inconnus)}"
+        )
+    executions = [ctx.state.execution(run) for run in runs]
+    echecs = echecs_des_runs((e for e in executions if e is not None), agent)
+    try:
+        async with au_compte_du_projet(ctx, cfg.projet_id, "révision de playbook proposée"):
+            proposition = await ctx.analyseur.proposer_sur_recurrence(
+                _agent_du_catalogue(ctx, agent, cfg), echecs, store=cfg.playbooks
+            )
+    except (ValueError, AucuneRecurrence) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RevisionIndisponible as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return proposition.to_dict()
 
 
 @router.post("/api/playbooks/{agent}/redaction")

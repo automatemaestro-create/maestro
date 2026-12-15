@@ -1,12 +1,14 @@
 """Auto-amélioration des playbooks — de l'échec consigné à la proposition appliquée (#139, #137).
 
 Tout tient sur des **fournisseurs factices** : aucun réseau, aucune clé, aucun modèle
-appelé. Quatre sections :
+appelé. Cinq sections :
 
 ① **extraction des échecs** (`echecs_du_run`) : ce que l'analyse reçoit d'un run ;
 ② **moteur d'analyse** (`AnalyseurEchecs`) : la proposition écrite en brouillon, et les
    cas où rien ne doit être écrit (#139) ;
 ③ **endpoint** `POST /api/playbooks/{agent}/propositions` : l'analyse à la demande (#139) ;
+③bis **récurrence sur plusieurs runs** (#1776) : les échecs gardent leur run, le modèle déclare
+   les récurrences, le code ne garde que celles que leurs preuves tiennent ;
 ④ **bout en bout et garde-fou** (#137) : un vrai run du moteur qui échoue → analyse →
    proposition → application humaine → le playbook adopté est chargé **à chaud** par le
    moteur déjà en vie (#78) ; et, en miroir, la garantie qu'une proposition non appliquée
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from agreed_text_fallback import text_by_design
@@ -31,7 +34,9 @@ from maestro.controltower.app import create_app
 from maestro.controltower.auto_amelioration import (
     MARQUEUR_PLAYBOOK,
     AnalyseurEchecs,
+    AucuneRecurrence,
     RevisionIndisponible,
+    echecs_des_runs,
     echecs_du_run,
 )
 from maestro.controltower.bridge import evenements_depuis_step
@@ -333,6 +338,154 @@ def test_endpoint_fournisseur_en_panne_502(tmp_path):
         reponse = client.post("/api/playbooks/developpeur/propositions", json={"run_id": "run-1"})
     assert reponse.status_code == 502
     assert depot.numeros_propositions("developpeur") == ()
+
+
+# ------------------------------------------------------ récurrence sur plusieurs runs (#1776)
+
+#: Ce que le modèle déclare : une récurrence prouvée sur deux runs, et une qui cite un échec que
+#: personne ne lui a fourni — le code garde la première, écarte la seconde en le disant.
+_REPONSE_RECURRENTE = (
+    "RECURRENCE: l'outil X tombe en timeout | run-1/t1, run-2/t7\n"
+    "RECURRENCE: la base est absente | run-1/t1, run-9/t1\n"
+    "Le timeout de l'outil X revient : j'ajoute une consigne de patience.\n"
+    f"{MARQUEUR_PLAYBOOK}\nPlaybook révisé."
+)
+
+
+def _deux_runs():
+    """Deux runs du développeur, chacun avec un échec, plus un échec d'un autre agent."""
+    return [
+        EtatExecution("run-1", [_echec("t1", run_id="run-1", detail="Outil X en timeout."),
+                                _echec("t2", agent="qa", run_id="run-1")]),
+        EtatExecution("run-2", [_echec("t7", run_id="run-2", titre="Écrire le CLI",
+                                       detail="Outil X ne répond pas.")]),
+    ]
+
+
+def test_echecs_des_runs_garde_chaque_echec_avec_son_run():
+    echecs = echecs_des_runs(_deux_runs(), "developpeur")
+
+    assert [(e.run_id, e.tache_id, e.reference) for e in echecs] == [
+        ("run-1", "t1", "run-1/t1"),
+        ("run-2", "t7", "run-2/t7"),
+    ]
+
+
+def test_une_recurrence_prouvee_sur_deux_runs_est_citee_dans_la_proposition(tmp_path):
+    depot = PlaybookStore(tmp_path / "pb")
+    fournisseur = FournisseurScript(_REPONSE_RECURRENTE)
+    analyseur = AnalyseurEchecs(provider=fournisseur, playbooks=depot)
+    echecs = echecs_des_runs(_deux_runs(), "developpeur")
+
+    proposition = asyncio.run(analyseur.proposer_sur_recurrence(_agent(), echecs))
+
+    assert proposition.provenance == "proposition"
+    assert proposition.contenu == "Playbook révisé."
+    justification = proposition.justification
+    assert "sur 2 runs : run-1, run-2" in justification
+    # La récurrence retenue, ses runs et ses deux échecs, mot pour mot.
+    assert "- l'outil X tombe en timeout — runs run-1, run-2 : " in justification
+    assert "(run-1/t1) : Outil X en timeout." in justification
+    assert "(run-2/t7) : Outil X ne répond pas." in justification
+    # La déclaration qui cite un échec non fourni est écartée, et dite.
+    assert "« la base est absente » : cite run-9/t1, qui n'est pas un échec fourni" in justification
+    assert "RECURRENCE:" not in justification
+    assert "consigne de patience" in justification
+    # Le modèle a reçu les échecs sous leurs identifiants, run par run, et le cadre récurrent.
+    (appel,) = fournisseur.appels
+    assert "[run-1/t1]" in appel["prompt"] and "[run-2/t7]" in appel["prompt"]
+    assert "Run run-1 :" in appel["prompt"] and "Run run-2 :" in appel["prompt"]
+    assert "REVIENNENT" in appel["system_prompt"]
+
+
+def test_une_recurrence_sur_un_seul_run_ne_tient_pas_et_rien_n_est_ecrit(tmp_path):
+    depot = PlaybookStore(tmp_path / "pb")
+    reponse = f"RECURRENCE: l'outil X | run-1/t1, run-1/t1\nMotif.\n{MARQUEUR_PLAYBOOK}\nP."
+    analyseur = AnalyseurEchecs(provider=FournisseurScript(reponse), playbooks=depot)
+    echecs = echecs_des_runs(_deux_runs(), "developpeur")
+
+    with pytest.raises(AucuneRecurrence, match="1 déclaration"):
+        asyncio.run(analyseur.proposer_sur_recurrence(_agent(), echecs))
+
+    assert depot.numeros_propositions("developpeur") == ()
+
+
+def test_sans_deux_runs_en_echec_le_modele_n_est_pas_appele(tmp_path):
+    depot = PlaybookStore(tmp_path / "pb")
+    fournisseur = FournisseurScript(_REPONSE_RECURRENTE)
+    analyseur = AnalyseurEchecs(provider=fournisseur, playbooks=depot)
+    echecs = echecs_des_runs(_deux_runs()[:1], "developpeur")
+
+    with pytest.raises(ValueError, match="au moins deux runs"):
+        asyncio.run(analyseur.proposer_sur_recurrence(_agent(), echecs))
+
+    assert fournisseur.appels == []
+
+
+def _client_runs(depot, fournisseur):
+    state = ControlTowerState()
+    for execution in _deux_runs():
+        for evenement in execution.evenements:
+            state.appliquer(evenement)
+    state.appliquer(Event(type=EVENEMENT_TACHE_STATUT, run_id="run-3", tache_id="t1",
+                          titre="Écrire l'API", agent="developpeur", statut="terminee"))
+    app = create_app(bus=InMemoryEventBus(), state=state, playbooks=depot,
+                     analyseur=AnalyseurEchecs(provider=fournisseur, playbooks=depot))
+    return TestClient(app)
+
+
+def test_endpoint_sur_plusieurs_runs_rend_une_proposition_qui_cite_ses_runs(tmp_path):
+    depot = PlaybookStore(tmp_path / "pb")
+    with _client_runs(depot, FournisseurScript(_REPONSE_RECURRENTE)) as client:
+        reponse = client.post("/api/playbooks/developpeur/propositions",
+                              json={"run_ids": ["run-1", "run-2"]})
+
+        assert reponse.status_code == 200, reponse.text
+        assert "runs run-1, run-2" in reponse.json()["justification"]
+        assert len(client.get("/api/playbooks/developpeur/propositions").json()) == 1
+
+
+@pytest.mark.parametrize(
+    ("corps", "statut"),
+    [
+        ({"run_id": "run-1", "run_ids": ["run-1", "run-2"]}, 422),  # l'un ou l'autre
+        ({}, 422),
+        ({"run_ids": ["run-1", "absent"]}, 404),
+        ({"run_ids": ["run-1", "run-3"]}, 422),  # run-3 n'a aucun échec : un seul run en échec
+    ],
+)
+def test_endpoint_sur_plusieurs_runs_refuse_sans_rien_ecrire(tmp_path, corps, statut):
+    depot = PlaybookStore(tmp_path / "pb")
+    fournisseur = FournisseurScript(_REPONSE_RECURRENTE)
+    with _client_runs(depot, fournisseur) as client:
+        reponse = client.post("/api/playbooks/developpeur/propositions", json=corps)
+
+    assert reponse.status_code == statut, reponse.text
+    assert fournisseur.appels == []
+    assert depot.numeros_propositions("developpeur") == ()
+
+
+def test_endpoint_sans_recurrence_prouvee_422_et_rien_d_ecrit(tmp_path):
+    depot = PlaybookStore(tmp_path / "pb")
+    sans = f"Rien ne revient.\n{MARQUEUR_PLAYBOOK}\nPlaybook révisé."
+    with _client_runs(depot, FournisseurScript(sans)) as client:
+        reponse = client.post("/api/playbooks/developpeur/propositions",
+                              json={"run_ids": ["run-1", "run-2"]})
+
+    assert reponse.status_code == 422
+    assert "aucune récurrence prouvée sur les 2 runs" in reponse.json()["detail"]
+    assert depot.numeros_propositions("developpeur") == ()
+
+
+def test_la_doc_redit_la_limite_avec_ce_qui_reste():
+    """docs/22 ne dit plus « un seul run » ; elle dit la voie multi-runs et ce qui reste (#1776)."""
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "22-auto-amelioration-playbooks.md")
+    texte = doc.read_text(encoding="utf-8")
+    limites = texte.split("## 6. Limites connues", 1)[1]
+
+    assert "L'analyse ne lit que les échecs d'un seul run" not in texte
+    assert "**La récurrence est jugée, pas reconnue** (#1776" in limites
+    assert '"run_ids"' in texte and "RECURRENCE:" in texte
 
 
 # ------------------------------------------------------------- bout en bout (#137)

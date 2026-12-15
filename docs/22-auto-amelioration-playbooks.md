@@ -90,6 +90,47 @@ cet endpoint.
   [docs/05 §2.5.0 bis](./05-interface-control-tower.md)), comme la réécriture
   assistée de l'éditeur (`POST /api/playbooks/{agent}/redaction`, #261).
 
+### 2.1 Sur plusieurs runs : ce qui revient (#1776)
+
+Un échec isolé peut être un accident ; un échec qui **revient** de run en run désigne le
+playbook. Le même endpoint accepte `run_ids` à la place de `run_id` :
+
+```bash
+curl -X POST http://localhost:8000/api/playbooks/developpeur/propositions \
+     -H 'Content-Type: application/json' \
+     -d '{"run_ids": ["run-2026-12-01-abc", "run-2026-12-09-def"]}'
+```
+
+**La matière s'accumule déjà.** Les échecs de chaque run sont conservés par le journal durable,
+sous leur run. L'analyse les reprend tous, chacun repéré par `run/tâche`
+(`echecs_des_runs`).
+
+**« Le même motif » se juge, il ne se reconnaît pas.**
+
+* Un échec de tâche ne porte aucune cause typée : `Event.cause` ne vaut que pour l'arrêt d'un run
+  (`causes.py`).
+* Comparer les textes des motifs serait reconnaître une panne à son texte, ce que
+  [docs/44](./44-decision-maestro-possede-ses-contrats.md) écarte.
+* Le modèle **juge** donc, comme le veut [docs/41](./41-decision-maestro-juge-il-ne-bride-pas.md).
+  Il déclare chaque problème récurrent sur une ligne
+  `RECURRENCE: <le problème> | <run/tâche>, <run/tâche>`.
+* L'**exécution vérifie** ce qu'il écrit. Une déclaration tient si chaque échec cité a été
+  fourni et si ses échecs couvrent **au moins deux runs**. Sinon, elle est écartée et nommée.
+* La justification stockée nomme chaque récurrence, ses runs et ses échecs, mot pour mot. Puis
+  elle nomme les déclarations écartées. C'est ce que l'humain lit avant de trancher (§4).
+* On ne garde pas de confiance chiffrée de 0,3 à 0,9, comme les « instincts » d'ECC qui ont
+  inspiré ce lot. Ce serait un défaut arbitraire. On compte les preuves.
+
+| Réponse | Sens |
+| --- | --- |
+| `200` | proposition créée ; sa justification cite les runs qui prouvent chaque récurrence |
+| `404` | un des runs est inconnu |
+| `422` | `run_id` et `run_ids` donnés ensemble (ou aucun), moins de deux runs portant un échec de l'agent, ou aucune récurrence déclarée qui tienne : **rien n'est stocké** |
+| `502` | la génération a échoué — rien n'est stocké |
+
+Un seul appel modèle, quel que soit le nombre de runs. Le prompt porte tous leurs échecs :
+c'est la personne qui choisit les runs, et donc le coût.
+
 ## 3. Provenance : une proposition n'est pas une version
 
 Le stockage versionné des playbooks (#76) reste **append-only** : chaque version
@@ -185,5 +226,9 @@ sénior et garde-fous de chaque rôle — ce qu'une proposition appliquée ne do
 - **Aucune mesure d'efficacité** : rien ne vérifie qu'un playbook appliqué réduit
   effectivement les échecs suivants. Comparer les runs avant/après relève de la
   comptabilité par tâche (#57) et reste à faire.
-- **L'analyse ne lit que les échecs d'un seul run** : pas d'agrégation d'un motif
-  d'échec récurrent sur plusieurs runs.
+- **La récurrence est jugée, pas reconnue** (#1776, §2.1). Le code vérifie que chaque
+  récurrence est citée sur deux runs et sur des échecs fournis. Il ne vérifie pas que ces échecs
+  ont **la même cause** : c'est le jugement du modèle, que la personne relit avant de trancher.
+  Aucune mesure ne dit encore combien de récurrences déclarées sont justes.
+- **Les runs se choisissent à la main** : rien ne propose de lui-même les runs où un agent
+  a échoué, et l'UI n'a pas de bouton pour la voie multi-runs, pas plus que pour l'autre.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from maestro.agents.permissions import PolitiqueOutils
 from maestro.controltower.bornes import BornesRun
@@ -266,13 +266,16 @@ class PlaybookRestaurationRequete(BaseModel):
 
 
 class PlaybookPropositionRequete(BaseModel):
-    """Corps d'une demande de proposition d'auto-amélioration (#139) : le run à analyser.
+    """Corps d'une demande de proposition d'auto-amélioration (#139) : le ou les runs à analyser.
 
-    `run_id` désigne l'exécution dont les échecs de l'agent alimentent l'analyse. Le
-    déclenchement est **à la demande** (ce POST), jamais automatique en fin de run.
+    `run_id` désigne l'exécution dont les échecs de l'agent alimentent l'analyse. `run_ids`
+    (#1776) en désigne plusieurs : l'analyse cherche alors les échecs qui **reviennent** d'un
+    run à l'autre, et la proposition cite les runs qui les prouvent. L'un ou l'autre, jamais
+    les deux. Le déclenchement est **à la demande** (ce POST), jamais automatique en fin de run.
     """
 
-    run_id: str
+    run_id: str = ""
+    run_ids: list[str] = Field(default_factory=list)
 
 
 
