@@ -187,7 +187,10 @@ un constat, hors de ce ticket.
 2. Jouer la sonde :
    `.venv/Scripts/python.exe scripts/mcp/probe_server.py <id> --docker node:22-bookworm-slim`.
 3. Elle doit rendre `"ok": true`, avec le nom du serveur et ses outils.
-4. Reporter la ligne au tableau ci-dessus, dans la même PR.
+4. Rejouer toutes les entrées figées d'un coup, par la suite opt-in, que la CI saute :
+   `env MAESTRO_TESTS_MCP_PROBE=1 .venv/Scripts/python.exe -m pytest tests/test_mcp_pinning.py -k answers`.
+   Jouée le 15/12/2026 : 13 passés, `figma-pont` et `playwright` compris, en 3 min 33 s.
+5. Reporter la ligne au tableau ci-dessus, dans la même PR.
 
 Une sonde qui échoue ne monte pas : on garde la version d'avant.
 

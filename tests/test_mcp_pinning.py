@@ -17,8 +17,11 @@ anything comes from the `mcp-dependency-review` skill of ECC; ECC is not install
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -179,3 +182,42 @@ def test_the_inventory_is_written_in_the_registry_documentation() -> None:
     )
     for key in FLOATING:
         assert f"`{key.split(':', 1)[1]}`" in doc, f"docs/44 §8 must name {key}"
+
+
+#: The variable that asks for the probes: `1` runs them, any other value skips them. They download
+#: each package and start a container: the CI does not pay for it, the one who moves a version does.
+PROBE_KEY = "MAESTRO_TESTS_MCP_PROBE"
+PROBE_IMAGE = "node:22-bookworm-slim"
+
+
+def _probe_module():
+    spec = importlib.util.spec_from_file_location(
+        "probe_server", ROOT / "scripts" / "mcp" / "probe_server.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.skipif(
+    os.environ.get(PROBE_KEY) != "1" or shutil.which("docker") is None,
+    reason=f"a real probe: {PROBE_KEY}=1 and docker run it (docs/44 §8)",
+)
+@pytest.mark.parametrize(
+    "entry_id",
+    sorted(
+        key.split(":", 1)[1]
+        for key, (runner, reference) in launched_entries().items()
+        if key.startswith("seed:") and runner == "npx" and is_pinned(runner, reference)
+    ),
+)
+def test_a_pinned_server_answers_initialize_and_tools_list(entry_id: str) -> None:
+    """Seen running: the entry, launched as the seed declares it, without any secret."""
+    probe = _probe_module()
+    argv, env = probe.command_of(entry_id, PROBE_IMAGE)
+
+    result = probe.probe(argv, env, timeout=300.0)
+
+    assert result["ok"], result
+    assert result["server"] and result["server"].get("name"), result
+    assert result["tools"], result
