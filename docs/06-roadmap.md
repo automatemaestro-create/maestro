@@ -123,6 +123,11 @@ gantt
 > courtes d'abord, puis le scénario, puis le jeu, avec des outils libres. La personne choisit le
 > niveau du jeu sur une estimation de son coût, et un abonnement est différé. Un jalon neuf se range
 > après la 1.0, au 2028-02-11, et aucune autre échéance ne bouge.
+>
+> Le même jour encore, **l'étude de Ruflo** (lu sans être installé) tranche cinq pistes. Une seule
+> devient un ticket, hors jalon et après la 1.0 : une correction n'affaiblit pas ce qui la juge
+> (#1795). Deux sont différées, une écartée, une reste un levier conditionnel du go/no-go. Aucune
+> échéance ne bouge.
 
 ---
 
@@ -2472,6 +2477,65 @@ consignation, et la file ne les atteint qu'après les jalons qui le précèdent.
 
 > ⚠ **Ce résumé ne fait pas foi.** Les critères de sortie sont dans la description du jalon, et les
 > critères de chaque lot dans sa description. L'analyse entière est le corps de #1787.
+
+---
+
+## « Ce que Ruflo a que Maestro n'a pas » — cinq pistes tranchées (2026-12-25)
+
+Cette section vient d'une demande du 2026-12-25 : analyser en profondeur Ruflo (`ruvnet/ruflo`,
+anciennement claude-flow, licence MIT), **sans l'installer**, pour savoir ce qu'il a que Maestro n'a
+pas. L'étude a été instruite par [`/idee`](../.claude/commands/idee.md) (#1013) et consignée par
+#1794. Aucune décision n'est renversée : aucune note de décision n'est donc due, et aucun jalon ne
+naît.
+
+> *« fait une recherche et fait une analyse approfondie et méticuleuse de ruflo […] et vois ce qu'il
+> a et ce que maestro n'a pas et qui pourrait nous être utile »*
+
+| Milestone | Contenu | Échéance | Suivi |
+|---|---|---|---|
+| *(aucun, rail produit)* | Une correction qui allège ce que son contrôle exécute se voit : la mesure d'abord, la garde ensuite | — | **#1795** |
+| *Maestro fait mieux qu'un agent seul* (jalon existant) | Levier conditionnel : ce qu'aurait coûté une famille moins chère, lu seulement si le verdict bute sur le coût | 2028-01-31 (inchangée) | note du 2026-12-25 sur **#1735** ; #1794 |
+
+**Ce que l'étude a trouvé.** Ruflo étend Claude Code ; il n'exécute pas d'agents lui-même :
+- son essaim n'exécute rien, et sa propre ADR-466 le dit ;
+- son « 84.8 % SWE-Bench » est une chaîne écrite en dur, que son code contredit ;
+- il n'a jamais joué la comparaison face à un agent seul qu'il a conçue.
+
+Ce qu'il a de réel : une boucle d'apprentissage sur résultats vérifiés, un protecteur, un registre
+de coût, une console de supervision et une recherche hybride en mémoire. L'étude confirme l'approche
+de Maestro par la mesure ([docs/48](./48-decision-produit-pro-exploitable.md) §0.1).
+
+**Le sort des cinq pistes.**
+- **P1, une correction n'affaiblit pas ce qui la juge : un ticket, #1795.** C'est le seul manque
+  établi en lisant le code. [docs/45](./45-decision-une-tache-verifiee-en-l-executant.md) §2
+  rejoue les contrôles à l'identique et ne contre-expertise qu'un contrôle **qui échoue**. Le retour
+  à l'agent protège ce qui existait **avant** la tâche. Mais les tests que l'agent écrit pendant la
+  tâche peuvent être allégés à la correction, et le contrôle passe alors sans que personne le
+  relise. La mesure vient d'abord, sur les passages du banc. La garde suit si un cas est trouvé :
+  c'est un **jugement** du vérificateur sur le diff entre deux livraisons, jamais une liste de noms
+  de fichiers ([docs/41](./41-decision-maestro-juge-il-ne-bride-pas.md)).
+- **P2, mesurer l'effet d'un playbook appliqué : différée.** La limite est déjà écrite
+  ([docs/22](./22-auto-amelioration-playbooks.md) §6), et elle a son outil : le banc comparatif
+  rejoué avant et après une révision appliquée, avec une règle de retrait écrite avant de jouer. Elle
+  se rouvre à la première révision de playbook appliquée après la 1.0.
+- **P3, des leçons tirées des succès vérifiés : différée, sans question.** Le gain n'est prouvé
+  nulle part, même chez Ruflo. Le choix produit (faire entrer dans le prompt un contenu que personne
+  n'a relu) ne se pose que si une mesure le rend utile.
+- **P4, le contexte d'un acte après lecture d'un contenu extérieur : écartée.** Aucun agent n'a
+  d'outil web par défaut (`DEFAULT_TOOLS`, `maestro/agents/runtime.py`), et l'acte est déjà
+  arbitré (#573). Elle se rouvre si un rôle reçoit un outil qui lit le web, par exemple l'outillage
+  des créations (#1788).
+- **P5, ce qu'aurait coûté une famille moins chère : levier conditionnel du go/no-go**, note sur
+  #1735. Ce n'est qu'une lecture du registre, utile seulement si le verdict bute sur le coût ; elle
+  ne s'ajoute pas au périmètre de #1737.
+
+**Sa place dans la file.** #1795 ne porte **aucun jalon**. Il ne sert les critères d'aucun jalon
+actif. « Le run tient parole », dont c'est le thème, est soldé, et y ajouter un ticket le
+dé-solderait. Ouvrir un jalon demanderait l'arbitrage écrit de docs/48 §0.5. Sans jalon, il se range
+après tout le rail produit : derrière le go/no-go, la Phase 9 et la 1.0.
+
+> ⚠ **Ce résumé ne fait pas foi.** Les critères sont dans la description de #1795. L'étude
+> entière, chemins du code de Ruflo compris, est le corps de #1794.
 
 ---
 
