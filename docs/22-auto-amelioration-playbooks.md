@@ -225,7 +225,10 @@ sénior et garde-fous de chaque rôle — ce qu'une proposition appliquée ne do
   même run empile un second brouillon. Les brouillons en trop se rejettent.
 - **Aucune mesure d'efficacité** : rien ne vérifie qu'un playbook appliqué réduit
   effectivement les échecs suivants. Comparer les runs avant/après relève de la
-  comptabilité par tâche (#57) et reste à faire.
+  comptabilité par tâche (#57) et reste à faire. La voie est tracée, mais différée après la 1.0
+  ([docs/06](./06-roadmap.md), section « Ce que Ruflo a que Maestro n'a pas », #1794) : rejouer
+  au banc comparatif les mêmes briefs avant et après une révision appliquée, avec une règle de
+  retrait écrite avant de jouer.
 - **La récurrence est jugée, pas reconnue** (#1776, §2.1). Le code vérifie que chaque
   récurrence est citée sur deux runs et sur des échecs fournis. Il ne vérifie pas que ces échecs
   ont **la même cause** : c'est le jugement du modèle, que la personne relit avant de trancher.
