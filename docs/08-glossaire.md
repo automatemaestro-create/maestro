@@ -88,6 +88,11 @@ Le code de Maestro s'écrit en anglais ([docs/55](./55-decision-le-code-s-ecrit-
 | objectif | `goal` | ce que la personne demande à un run |
 | brief | `brief` | l'objectif structuré, validé avant la décomposition |
 | périmètre, hors-périmètre (d'un brief) | `in_scope`, `out_of_scope` | ce que le brief fait entrer dans le travail, et ce qu'il laisse dehors. À distinguer du périmètre d'un projet (`perimeter`) |
+| création | `creation` | une œuvre qu'un projet livre pour elle-même : modèle 3D, illustration, animation courte, jeu ([docs/58](./58-decision-maestro-cree-au-dela-du-web.md)) |
+| rendu (d'une création) | `render` | l'exécution sans écran qui produit les images d'une création, et ces images, sur lesquelles le juge tranche un critère visuel |
+| scénario (d'un jeu) | `game_story` | l'histoire et le déroulé d'un jeu, tirés des créations du projet. À distinguer du scénario du banc (`scenario`) |
+| niveau (d'un jeu) | `game_tier` | l'ambition d'un jeu que la personne vise, du prototype au triple A. Son estimation dit ce qu'il coûterait |
+| licence (d'un outil) | `license` | les conditions d'usage d'un outil proposé à un projet, dites au moment où il est proposé |
 | critères d'acceptation | `acceptance_criteria` | ce à quoi le brief dit qu'on saura que le run est fait |
 | hypothèse | `assumption` | ce que le brief tranche seul, faute de réponse |
 | synthèse (d'un brief) | `summary` | le brief rendu en Markdown pour la personne qui l'approuve |
@@ -336,7 +341,7 @@ Le code de Maestro s'écrit en anglais ([docs/55](./55-decision-le-code-s-ecrit-
 | exercice | `exercise` | ce qu'une session construit pour vérifier ce qu'elle vient d'implémenter |
 | passage | `trial` | une exécution sur la vraie stack |
 | épreuve | `check` | ce qu'un passage vérifie, avec son verdict |
-| scénario | `scenario` | un parcours de référence |
+| scénario | `scenario` | un parcours de référence. À distinguer du scénario d'un jeu (`game_story`) |
 | comparatif | `comparison` | un même objectif sur Maestro et sur un agent seul |
 | grille | `rubric` | la grille d'un livrable rejoué |
 | ligne (de la grille), axe | `rubric_line`, `axis` | une ligne de la grille et ce qu'elle vérifie (installation, lint… outillage). Les valeurs enregistrées (`installation`, `formatage`, `outillage`…) ne changent pas |
