@@ -73,7 +73,7 @@ Le choix, et les tickets écartés, sont consignés sur #1587.
 **Maestro**, le 2026-11-04 de 10 h 04 à 12 h 41, à la base `005bd960` :
 - **le clone** : `~/Maestro/maestro-1592`, la poussée vers `origin` désactivée ;
 - **la stack** : celle du worktree de #1587, sur les ports 8087/3087 et son propre espace Redis ;
-- **le fil** : la session y joue la personne avec `maestro.scenarios.gestes`, sous le compteur du
+- **le fil** : la session y joue la personne avec `maestro.scenarios.actions`, sous le compteur du
   banc (`ClientCompteur`). Elle importe le dossier, puis confie #1592 recopié tel quel. Elle accepte
   ce que Maestro recommande et ne corrige pas l'outillage.
 

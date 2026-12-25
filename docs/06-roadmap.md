@@ -1912,7 +1912,7 @@ Il n'ouvre **aucun jalon** et n'en déplace aucun.
     - Maestro joue avant la chaîne, et jamais en même temps qu'elle ;
     - le livrable de la chaîne est mergé, et celui de Maestro est consigné.
   - **Deux ajouts** :
-    - la session joue la personne par `maestro.scenarios.gestes` (#1569), donc les gestes sont
+    - la session joue la personne par `maestro.scenarios.actions` (#1569), donc les gestes sont
       comptés et rejouables ;
     - le rejeu passe par la grille corrigée par #1544.
   - **Un seuil, posé avant l'épreuve**, décide de la routine :

@@ -339,6 +339,16 @@ Le code de Maestro s'écrit en anglais ([docs/55](./55-decision-le-code-s-ecrit-
 | scénario | `scenario` | un parcours de référence |
 | comparatif | `comparison` | un même objectif sur Maestro et sur un agent seul |
 | grille | `rubric` | la grille d'un livrable rejoué |
+| ligne (de la grille), axe | `rubric_line`, `axis` | une ligne de la grille et ce qu'elle vérifie (installation, lint… outillage). Les valeurs enregistrées (`installation`, `formatage`, `outillage`…) ne changent pas |
+| rejouer (un livrable) | `replay` | jouer la grille sur un clone propre du livrable |
+| lecteur (de commandes) | `reader` | le modèle qui lit dans le livrable les commandes qu'il déclare, ligne par ligne |
+| commandes déclarées | `declared_commands` | ce que le lecteur a lu : une commande par ligne, les pages, les délais, ce qui se juge ailleurs |
+| joueur (de commande) | `command_runner` | ce qui joue une commande écrite comme un agent la jouerait |
+| poste du banc | `bench_workstation` | le poste où un livrable se rejoue, sans parler à aucune API |
+| pièces (d'un dépôt) | `repo_evidence` | ce que le juge et le lecteur voient d'un dépôt : fichiers suivis, contenus bornés, commits |
+| ligne écartée | `excluded` | une ligne que la personne a écartée par un de ses choix : elle ne se joue ni ne se juge |
+| non joué, injouable, non tranché, sans objet | `unplayed`, `unplayable`, `undecided`, `not_applicable` | les états d'une ligne de la grille hors tenu et manqué. Les valeurs enregistrées (`non joué`, `injouable`, `non tranché`, `sans objet`) ne changent pas |
+| lancement (dans le fil) | `launch` | un projet né dans le fil, outillé et doté, et le run que son travail a ouvert |
 | couverture (des critères) | `criteria_coverage` | les critères d'un livrable, jugés sur pièces |
 | rapport (d'un passage) | `report` | les résultats d'un passage, dans l'ordre joué, et leur verdict d'ensemble |
 | issue (d'un scénario) | `outcome` | ce qu'un scénario rend à la fin de son déroulé : son verdict et sa raison |

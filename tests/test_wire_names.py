@@ -1223,3 +1223,107 @@ def test_the_workshop_and_the_api_restart_keep_their_variables_names_and_options
         "--etat-banc",
         "--couper-api",
     )
+
+
+# --- maestro.scenarios actions and rubric (#1769) -------------------------------------------
+
+
+def test_the_rubric_keeps_its_report_keys_axes_and_states() -> None:
+    """The rubric goes into the comparison report; objectives name its axes in their TOML."""
+    from maestro.scenarios import rubric
+
+    assert rubric.AXES == (
+        "installation",
+        "lint",
+        "formatage",
+        "types",
+        "tests",
+        "build",
+        "pages",
+        "ci",
+        "commits",
+        "outillage",
+    )
+    assert (
+        rubric.MET,
+        rubric.MISSED,
+        rubric.UNPLAYED,
+        rubric.UNJUDGED,
+        rubric.UNPLAYABLE,
+        rubric.UNDECIDED,
+        rubric.NOT_APPLICABLE,
+    ) == ("tenu", "manque", "non joué", "non jugé", "injouable", "non tranché", "sans objet")
+    assert rubric.LABELS["outillage"] == "Outillage choisi suivi"
+    assert rubric.BENCH_ABSENT_PAGE == "/page-absente-du-banc-maestro"
+    commands = rubric.DeclaredCommands(
+        by_axis={"tests": "npm test"},
+        timeouts={"tests": rubric.CommandTimeout(seconds=60.0, origin="ci.yml")},
+        elsewhere={"types": rubric.Elsewhere(system="Linux", origin="ci.yml")},
+        unneeded={"build": rubric.Unneeded(says="rien à construire", origin="README")},
+    )
+    assert set(commands.to_dict()) == {
+        "par_axe",
+        "servir",
+        "pages",
+        "absentes",
+        "delais",
+        "elsewhere",
+        "unneeded",
+        "brut",
+        "host",
+        "first_reading",
+    }
+    assert commands.to_dict()["delais"] == {"tests": {"secondes": 60.0, "origine": "ci.yml"}}
+    assert commands.to_dict()["elsewhere"] == {"types": {"system": "Linux", "origin": "ci.yml"}}
+    assert commands.to_dict()["unneeded"] == {
+        "build": {"says": "rien à construire", "origin": "README"}
+    }
+    line = rubric.RubricLine(axis="tests", state=rubric.MET, detail="0", command="npm test")
+    assert set(line.to_dict()) == {"axe", "libelle", "etat", "detail", "commande", "duree_s"}
+    graded = rubric.Rubric(repo="a", copy="b", lines=(line,), commands=commands)
+    assert set(graded.to_dict()) == {
+        "depot",
+        "copie",
+        "base",
+        "tenues",
+        "jugees",
+        "lignes",
+        "commandes",
+    }
+
+
+def test_the_rubric_reader_fields_are_what_the_model_writes() -> None:
+    """The reader's answer is read by its field headers: the model is asked for these."""
+    from maestro.scenarios import rubric
+
+    assert dict(rubric.COMMAND_FIELDS) == {
+        "installation": "INSTALLATION",
+        "lint": "LINT",
+        "formatage": "FORMATAGE",
+        "types": "TYPES",
+        "tests": "TESTS",
+        "build": "BUILD",
+    }
+    assert (
+        rubric.FIELD_SERVE,
+        rubric.FIELD_PAGES,
+        rubric.FIELD_ABSENT,
+        rubric.FIELD_TIMEOUTS,
+        rubric.FIELD_ELSEWHERE,
+        rubric.FIELD_UNNEEDED,
+        rubric.FIELD_EXCLUDED,
+        rubric.FIELD_WHY,
+    ) == ("SERVIR", "PAGES", "ABSENTES", "DELAIS", "ELSEWHERE", "UNNEEDED", "ECARTEES", "POURQUOI")
+    assert (rubric.NONE_DECLARED, rubric.NONE_NAMED) == ("aucune", "aucun")
+    assert rubric.READING_QUESTIONS[rubric.COMMANDS_READING][0] == "COMMANDES"
+    assert rubric.COMMANDS_READING == "commandes"
+
+
+def test_the_bench_actions_keep_their_folder_encoding_and_ledger_entries() -> None:
+    """The API log folder lives in a trial's workshop; the ledger entries are read from the API."""
+    from maestro.scenarios import actions
+
+    assert actions.API_FOLDER == "_api"
+    assert actions.COMMAND_ENCODING == ("PYTHONIOENCODING", "utf-8")
+    assert actions.NO_TERMINAL == "CI=1"
+    assert actions.LEDGER_ENTRIES == ("orchestration", "fil")

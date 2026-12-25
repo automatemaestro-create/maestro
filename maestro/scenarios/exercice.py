@@ -23,7 +23,7 @@ rend des **verbes**, et la session décide de leur ordre.
 
 Tout passe par **la porte d'entrée réelle** — l'API de la Control Tower, par le fil de
 l'orchestrateur — et par les gestes partagés avec le comparatif
-(`maestro.scenarios.gestes`), tirés tels quels.
+(`maestro.scenarios.actions`), tirés tels quels.
 
 ## L'oracle s'écrit avant de jouer
 
@@ -87,6 +87,24 @@ from maestro.controltower.state import (
     QUESTION_EN_ATTENTE,
     STATUTS_EXECUTION_TERMINAUX,
 )
+from maestro.scenarios.actions import (
+    NO_PRECISION_ANSWER,
+    Context,
+    Responder,
+    accept_project,
+    amount,
+    answer_to,
+    ask,
+    assign_team,
+    create_in_workshop,
+    declare_project,
+    excerpt,
+    grant,
+    ledger_cost,
+    run_of,
+    tool_in_chat,
+    validate_team,
+)
 from maestro.scenarios.api import (
     APIClient,
     APIError,
@@ -94,24 +112,6 @@ from maestro.scenarios.api import (
     answer_agents,
     local_base,
     wait_for_run,
-)
-from maestro.scenarios.gestes import (
-    REPONSE_SANS_PRECISION,
-    Contexte,
-    Repondeur,
-    accepter_le_projet,
-    accorder,
-    cout_du_grand_livre,
-    declarer,
-    demander,
-    doter_d_une_equipe,
-    extrait,
-    montant,
-    naitre_dans_l_atelier,
-    outiller_dans_le_fil,
-    reponse_a,
-    run_de,
-    valider_l_equipe,
 )
 from maestro.scenarios.judge import Judge, ModelJudge
 from maestro.scenarios.projects import WORKSHOP_VARIABLE, Workshop, retain_on_workstation
@@ -331,7 +331,7 @@ def _ouvrir(monde: _Monde, args: argparse.Namespace) -> int:
     return CODE_FAIT
 
 
-def _semer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) -> int:
+def _semer(monde: _Monde, ex: Exercice, ctx: Context, args: argparse.Namespace) -> int:
     """Sème une copie d'un projet existant dans l'atelier et la déclare."""
     _sans_projet(ex)
     source = Path(args.dossier)
@@ -341,7 +341,7 @@ def _semer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace)
     racine = _dossier_libre(Path(ex.atelier), nom)
     shutil.copytree(source, racine, ignore=shutil.ignore_patterns(*COPIE_SANS))
     ctx.note("projet semé", f"copie de {source} dans {racine}")
-    projet_id = declarer(ctx, nom, racine, origine="existant")
+    projet_id = declare_project(ctx, nom, racine, origin="existant")
     if args.versionner:
         fiche = monde.client.version_project(projet_id)
         if not fiche.get("vcs"):
@@ -350,34 +350,34 @@ def _semer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace)
             return CODE_GESTE
         ctx.note("projet versionné", "par `POST /api/projets/{id}/versionner`")
     if args.equipe:
-        doter_d_une_equipe(ctx, projet_id)
+        assign_team(ctx, projet_id)
     monde.dire(f"Projet {projet_id} semé et déclaré — {racine}")
     return CODE_FAIT
 
 
-def _naitre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) -> int:
+def _naitre(monde: _Monde, ex: Exercice, ctx: Context, args: argparse.Namespace) -> int:
     """Fait naître un projet dans le fil, rangé dans l'atelier, puis l'accepte et l'outille."""
     _sans_projet(ex)
     demande = _texte_du_fichier(args.demande, "la demande")
     racine = _dossier_libre(Path(ex.atelier), args.nom or "projet")
     racine.mkdir(parents=True)
     _consigner_le_prompt(ex, "naitre", demande)
-    issue = naitre_dans_l_atelier(
+    issue = create_in_workshop(
         ctx,
         ex.conversation,
         demande,
         racine,
         "l'exercice",
-        precision=ex.feuille or REPONSE_SANS_PRECISION,
+        precision=ex.feuille or NO_PRECISION_ANSWER,
     )
     if issue is not None:
         return _pas_abouti(monde, issue)
-    naissance = accepter_le_projet(
+    naissance = accept_project(
         ctx,
         ex.conversation,
         racine,
-        versionner=args.versionner,
-        repondre=_repondeur(ex),
+        versioned=args.versionner,
+        respond=_repondeur(ex),
     )
     if isinstance(naissance, Outcome):
         return _pas_abouti(monde, naissance)
@@ -388,14 +388,14 @@ def _naitre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace
     return CODE_FAIT
 
 
-def _dire(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) -> int:
+def _dire(monde: _Monde, ex: Exercice, ctx: Context, args: argparse.Namespace) -> int:
     """Dit un message au fil, et fait ce qu'une personne qui accepte ce qu'on lui montre ferait."""
     _avec_projet(ex)
     texte = _texte_du_fichier(args.message, "le message")
     _consigner_le_prompt(ex, "dire", texte)
-    reponse = demander(ctx, ex.conversation, ex.projet_id, texte)
+    reponse = ask(ctx, ex.conversation, ex.projet_id, texte)
     if reponse.get("recrutement"):
-        recrutement = valider_l_equipe(ctx, ex.conversation, ex.projet_id)
+        recrutement = validate_team(ctx, ex.conversation, ex.projet_id)
         if isinstance(recrutement, Outcome):
             return _pas_abouti(monde, recrutement)
         reponse = recrutement[2]
@@ -403,9 +403,9 @@ def _dire(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) 
         monde.dire("Le fil pose une question ou propose une pièce d'outillage : `repondre`.")
         return CODE_FAIT
     if not reponse.get("proposition"):
-        monde.dire(f"Le fil a répondu sans rien proposer : {extrait(reponse)}")
+        monde.dire(f"Le fil a répondu sans rien proposer : {excerpt(reponse)}")
         return CODE_FAIT
-    run_id = run_de(accorder(ctx, ex.conversation, ex.projet_id))
+    run_id = run_of(grant(ctx, ex.conversation, ex.projet_id))
     if not run_id:
         monde.dire("L'accord n'a ouvert aucun run.")
         return CODE_GESTE
@@ -414,14 +414,12 @@ def _dire(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) 
     return CODE_FAIT
 
 
-def _repondre(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespace) -> int:
+def _repondre(monde: _Monde, ex: Exercice, ctx: Context, _args: argparse.Namespace) -> int:
     """Répond, par la feuille, à ce qui attend une réponse : l'outillage du fil, puis les agents."""
     repondu = False
     fil = monde.client.chat(ex.conversation) if ex.conversation else []
     if fil and _demande_d_outillage(fil[-1]):
-        ecrites, inacheve = outiller_dans_le_fil(
-            ctx, ex.conversation, fil[-1], repondre=_repondeur(ex)
-        )
+        ecrites, inacheve = tool_in_chat(ctx, ex.conversation, fil[-1], respond=_repondeur(ex))
         repondu = True
         if ecrites:
             monde.dire(f"Outillage écrit : {', '.join(ecrites)}")
@@ -450,7 +448,7 @@ def _repondre(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namesp
     return CODE_FAIT
 
 
-def _arbitrer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) -> int:
+def _arbitrer(monde: _Monde, ex: Exercice, ctx: Context, args: argparse.Namespace) -> int:
     """Pose la consigne de la personne, et tranche selon elle ce qui attend déjà."""
     ex.consigne = args.consigne
     ctx.note("consigne d'arbitrage", ex.consigne)
@@ -458,7 +456,7 @@ def _arbitrer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespa
     tranches = 0
     if approuve is not None and ex.projet_id:
         for run_id in ex.runs:
-            avant = len(ctx.arbitrages)
+            avant = len(ctx.approvals)
             # Un seul relevé (délai nul) : la mécanique du suivi tranche ce qui attend,
             # demande par demande et acte par acte, puis rend la main.
             wait_for_run(
@@ -469,15 +467,15 @@ def _arbitrer(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespa
                 note=ctx.note,
                 clock=monde.horloge,
                 sleep=monde.dormir,
-                approvals=ctx.arbitrages,
+                approvals=ctx.approvals,
                 approve=approuve,
             )
-            tranches += len(ctx.arbitrages) - avant
+            tranches += len(ctx.approvals) - avant
     monde.dire(f"Consigne « {ex.consigne} » posée ; {tranches} demande(s) en attente tranchée(s).")
     return CODE_FAIT
 
 
-def _suivre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) -> int:
+def _suivre(monde: _Monde, ex: Exercice, ctx: Context, args: argparse.Namespace) -> int:
     """Suit un run jusqu'à son issue ou au moment nommé — borné sous le plafond d'un appel."""
     run_id = args.run or (ex.runs[-1] if ex.runs else "")
     if not run_id:
@@ -512,7 +510,7 @@ def _suivre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace
         note=ctx.note,
         clock=monde.horloge,
         sleep=monde.dormir,
-        approvals=ctx.arbitrages,
+        approvals=ctx.approvals,
         approve=CONSIGNES[ex.consigne],
         stop=None if moment == MOMENT_ISSUE else arret,
         answer=repondre,
@@ -522,9 +520,9 @@ def _suivre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace
         ctx.note(
             "run soldé",
             f"statut « {statut} », cause « {detail.get('cause') or '—'} », "
-            f"{detail.get('nb_taches')} tâche(s), {montant(detail)}",
+            f"{detail.get('nb_taches')} tâche(s), {amount(detail)}",
         )
-        monde.dire(f"Run {run_id} soldé : « {statut} » ({montant(detail)}).")
+        monde.dire(f"Run {run_id} soldé : « {statut} » ({amount(detail)}).")
         return CODE_FAIT
     if atteint:
         ctx.note("moment atteint", atteint[0])
@@ -538,7 +536,7 @@ def _suivre(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace
     return CODE_EN_VOL
 
 
-def _relever(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespace) -> int:
+def _relever(monde: _Monde, ex: Exercice, ctx: Context, _args: argparse.Namespace) -> int:
     """Relève les faits de l'exercice dans la stack et le projet — `faits.json`, `faits.md`."""
     faits = _faits(monde.client, ex)
     (ex.dossier / FICHIER_FAITS).write_text(
@@ -554,7 +552,7 @@ def _relever(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespa
     return CODE_FAIT
 
 
-def _sauver(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespace) -> int:
+def _sauver(monde: _Monde, ex: Exercice, ctx: Context, _args: argparse.Namespace) -> int:
     """Sauve l'état de la stack que `start.sh --etat-banc` rouvre — celui du banc de la copie."""
     # Paresseux, comme dans le banc : `python -m maestro.scenarios.bench_state` charge ce paquet.
     from maestro.scenarios import bench_state
@@ -597,7 +595,7 @@ def _sauver(monde: _Monde, ex: Exercice, ctx: Contexte, _args: argparse.Namespac
     return CODE_FAIT
 
 
-def _conclure(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespace) -> int:
+def _conclure(monde: _Monde, ex: Exercice, ctx: Context, args: argparse.Namespace) -> int:
     """Relève les faits, puis rend le verdict contre l'oracle écrit avant de jouer."""
     motif = _texte_du_fichier(args.motif, "le motif du verdict")
     _relever(monde, ex, ctx, args)
@@ -639,7 +637,7 @@ def _conclure(monde: _Monde, ex: Exercice, ctx: Contexte, args: argparse.Namespa
 
 
 #: Les verbes qui jouent sur un exercice ouvert, dans l'ordre où l'aide les nomme.
-VERBES: dict[str, Callable[[_Monde, Exercice, Contexte, argparse.Namespace], int]] = {
+VERBES: dict[str, Callable[[_Monde, Exercice, Context, argparse.Namespace], int]] = {
     "semer": _semer,
     "naitre": _naitre,
     "dire": _dire,
@@ -682,7 +680,7 @@ def _faits(client: APIClient, ex: Exercice) -> dict[str, Any]:
             for q in client.questions(project_id=ex.projet_id)
             if str(q.get("run_id") or "") in ex.runs
         ]
-    total, source, postes = cout_du_grand_livre(client, ex.projet_id, dernier)
+    total, source, postes = ledger_cost(client, ex.projet_id, dernier)
     racine = Path(ex.racine) if ex.racine else None
     return {
         "exercice": ex.identifiant,
@@ -760,7 +758,7 @@ def _faits_en_mots(faits: Mapping[str, Any]) -> str:
     for run in faits["runs"]:
         lignes.append(
             f"- **{run.get('run_id')}** — statut « {run.get('statut')} », cause "
-            f"« {run.get('cause') or '—'} », {run.get('nb_taches')} tâche(s), {montant(run)}"
+            f"« {run.get('cause') or '—'} », {run.get('nb_taches')} tâche(s), {amount(run)}"
         )
         for carte in run.get("cartes") or []:
             lignes.append(
@@ -834,15 +832,15 @@ def _jouer(monde: _Monde, verbe: str, args: argparse.Namespace) -> int:
     _oracle_intact(ex)
     _exiger_l_api(monde)
     journal = Journal(echo=lambda etape: monde.dire(_en_direct(etape)))
-    ctx = Contexte(
+    ctx = Context(
         client=monde.client,
-        atelier=Workshop(Path(ex.atelier)),
-        juge=monde.juge or ModelJudge(),
+        workshop=Workshop(Path(ex.atelier)),
+        judge=monde.juge or ModelJudge(),
         journal=journal,
-        horloge=monde.horloge,
-        dormir=monde.dormir,
-        projet_id=ex.projet_id,
-        racine=Path(ex.racine) if ex.racine else None,
+        clock=monde.horloge,
+        sleep=monde.dormir,
+        project_id=ex.projet_id,
+        root=Path(ex.racine) if ex.racine else None,
     )
     debut = monde.horloge()
     try:
@@ -852,8 +850,8 @@ def _jouer(monde: _Monde, verbe: str, args: argparse.Namespace) -> int:
         monde.dire(f"La stack a refusé le geste : {refus}")
         code = CODE_GESTE
     finally:
-        ex.projet_id = ctx.projet_id
-        ex.racine = str(ctx.racine) if ctx.racine is not None else ex.racine
+        ex.projet_id = ctx.project_id
+        ex.racine = str(ctx.root) if ctx.root is not None else ex.racine
     ex.gestes.append(_geste(verbe, debut, monde.horloge(), code))
     _consigner_le_deroule(ex, verbe, journal, code)
     ex.ecrire()
@@ -912,11 +910,11 @@ def _avec_projet(ex: Exercice) -> None:
         raise _Refus(CODE_MANQUE, "l'exercice n'a pas de projet : `semer` ou `naitre` d'abord")
 
 
-def _repondeur(ex: Exercice) -> Repondeur:
+def _repondeur(ex: Exercice) -> Responder:
     """Ce que la personne répond à une question d'outillage : sa feuille entière, ou sans avis."""
     feuille = ex.feuille
     if not feuille:
-        return reponse_a
+        return answer_to
     return lambda _question: (feuille, True)
 
 
