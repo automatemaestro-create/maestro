@@ -1,7 +1,7 @@
 """Coverage of a deliverable's acceptance criteria, judged by a model on evidence (#1513).
 
-The comparative bench replays each deliverable according to its grid
-(`maestro.scenarios.grille`): install, check, build, serve. The grid says whether the
+The comparative bench replays each deliverable according to its rubric
+(`maestro.scenarios.rubric`): install, check, build, serve. The rubric says whether the
 deliverable **stands up**; it does not say whether it does **what the person asked
 for**. That is the coverage of the goal's acceptance criteria, and it is on that
 coverage — together with the person's actions — that the go/no-go expects Maestro on a
@@ -11,14 +11,14 @@ long project (docs/48).
 
 An acceptance criterion states a capability in the person's words ("a member signs up
 for an outing on their own, and can withdraw"): no word list recognizes it in a
-repository (#746). A model judges it, like the judged lines of the grid, but it needs to
+repository (#746). A model judges it, like the judged lines of the rubric, but it needs to
 **read**: a capability lives in the code, its tests, its screens, seldom in the files at
 the root. The judge is therefore a **read-only agent** (`JUDGE_TOOLS`), launched by the
-provider adapter in the **clone** the grid made — what the project committed, and none
+provider adapter in the **clone** the rubric made — what the project committed, and none
 of what the run left lying around. It reads what it needs, then returns one line per
 criterion.
 
-The grid's rule holds here: **what is not understood never counts as agreement**. A
+The rubric's rule holds here: **what is not understood never counts as agreement**. A
 criterion without a readable line is **unjudged** — an abstention, which counts neither
 for nor against —, and an unreachable judge leaves every criterion unjudged: a quota
 outage is not a defect of the deliverable.

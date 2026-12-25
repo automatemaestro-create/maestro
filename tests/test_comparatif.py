@@ -22,7 +22,7 @@ Ce qui est gardé ici, sans réseau ni modèle :
 
 Les doubles : une fausse API du fil (`FilFactice`), un faux fournisseur
 (`FournisseurFactice`), un faux lecteur de commandes et de verdicts (`LecteurFactice`), un
-poste qui ne lance rien (`PosteDuBanc` aux gestes doublés). Les dépôts, eux, sont de vrais
+poste qui ne lance rien (`BenchWorkstation` aux gestes doublés). Les dépôts, eux, sont de vrais
 dépôts git jetables : un clone ne se double pas.
 """
 
@@ -58,9 +58,9 @@ from maestro.sandbox import verification as execution
 from maestro.sandbox.verification import Execution
 from maestro.scenarios import comparatif as cmp
 from maestro.scenarios import criteria_coverage as cv
-from maestro.scenarios import grille as gr
+from maestro.scenarios import rubric as gr
+from maestro.scenarios.actions import SERVE_PORT, TOOLING_ANSWER, serve, serve_port
 from maestro.scenarios.api import ORCHESTRATION_CHAT, APIError, Response
-from maestro.scenarios.gestes import PORT_SERVICE, REPONSE_OUTILLAGE, port_de_service, servir
 from maestro.scenarios.judge import ModelJudge, Opinion
 from maestro.scenarios.projects import Workshop
 from maestro.scenarios.report import Journal
@@ -168,7 +168,7 @@ def test_la_personne_repond_aux_questions_d_outillage_par_ses_choix_avec_ses_mot
     for un in objectif.choix:
         assert un in valeur
     sans_choix = cmp.Objectif(nom="x", titre="x", message="Fais-le.")
-    assert sans_choix.repondre({"cle": "pile"}) == (REPONSE_OUTILLAGE, True)
+    assert sans_choix.repondre({"cle": "pile"}) == (TOOLING_ANSWER, True)
 
 
 @pytest.mark.parametrize(
@@ -193,7 +193,7 @@ def test_un_objectif_inconnu_dit_ceux_qui_existent() -> None:
 
 def test_un_objectif_restreint_la_grille_dans_son_ordre() -> None:
     objectif = cmp.objectif_depuis("x", {"message": "ok", "axes": ["tests", "installation"]})
-    assert objectif.axes == (gr.AXE_INSTALLATION, gr.AXE_TESTS)
+    assert objectif.axes == (gr.AXIS_INSTALLATION, gr.AXIS_TESTS)
 
 
 # =================================================================================================
@@ -599,10 +599,10 @@ class LecteurFactice:
     def draft(self, systeme: str, prompt: str) -> str:
         if self._injoignable:
             raise RuntimeError("fournisseur injoignable")
-        if systeme == gr.SYSTEME_LECTURES:
+        if systeme == gr.READINGS_SYSTEM:
             self.nominations.append(prompt)
             return self._nommes
-        if systeme == gr.SYSTEME_ECARTEES:
+        if systeme == gr.EXCLUDED_SYSTEM:
             self.ecartements.append(prompt)
             return self._ecartees
         self.lus.append(prompt)
@@ -610,9 +610,9 @@ class LecteurFactice:
 
     def judge(self, systeme: str, prompt: str) -> Opinion:
         axe = {
-            gr.SYSTEME_CI: gr.AXE_CI,
-            gr.SYSTEME_COMMITS: gr.AXE_COMMITS,
-            gr.SYSTEME_OUTILLAGE: gr.AXE_OUTILLAGE,
+            gr.CI_SYSTEM: gr.AXIS_CI,
+            gr.COMMITS_SYSTEM: gr.AXIS_COMMITS,
+            gr.TOOLING_SYSTEM: gr.AXIS_TOOLING,
         }[systeme]
         self.juges.append(prompt)
         return self._verdicts.get(axe, Opinion(affirmed=True, why=f"{axe} tenu"))
@@ -652,16 +652,16 @@ class Joueur:
         return Execution(code=code, sortie="ok" if code == 0 else "échec", duree_s=0.5)
 
 
-def _poste(joueur: Joueur, statuts: Mapping[str, int | None] | None = None) -> gr.PosteDuBanc:
+def _poste(joueur: Joueur, statuts: Mapping[str, int | None] | None = None) -> gr.BenchWorkstation:
     horloge = Horloge()
 
     def sonde(url: str) -> int | None:
         chemin = "/" + url.split("/", 3)[3] if url.count("/") >= 3 else "/"
         if statuts is not None and chemin in statuts:
             return statuts[chemin]
-        return 404 if "inconnue" in chemin or chemin == gr.PAGE_ABSENTE_DU_BANC else 200
+        return 404 if "inconnue" in chemin or chemin == gr.BENCH_ABSENT_PAGE else 200
 
-    return gr.PosteDuBanc(joueur=joueur, sonde=sonde, horloge=horloge, dormir=horloge.dormir)
+    return gr.BenchWorkstation(runner=joueur, probe=sonde, clock=horloge, sleep=horloge.dormir)
 
 
 def _livrable(tmp_path: Path) -> Path:
@@ -687,13 +687,13 @@ def _rejouer(
     statuts: Mapping[str, int | None] | None = None,
     choix: tuple[str, ...] = ("tests : Vitest",),
     depot: Path | None = None,
-) -> gr.Grille:
-    return gr.rejouer(
+) -> gr.Rubric:
+    return gr.replay(
         depot or _livrable(tmp_path),
         tmp_path / "clone",
-        choix=choix,
-        lecteur=lecteur,
-        poste=_poste(joueur, statuts),
+        choices=choix,
+        reader=lecteur,
+        workstation=_poste(joueur, statuts),
     )
 
 
@@ -704,8 +704,8 @@ def test_la_grille_joue_sur_un_clone_les_commandes_que_le_livrable_declare(
     lecteur, joueur = LecteurFactice(), Joueur()
     grille = _rejouer(tmp_path, lecteur, joueur)
 
-    assert [ligne.axe for ligne in grille.lignes] == list(gr.AXES)
-    assert grille.tenues == len(gr.AXES) == grille.jugees
+    assert [ligne.axis for ligne in grille.lines] == list(gr.AXES)
+    assert grille.met_count == len(gr.AXES) == grille.judged_count
     copie = tmp_path / "clone"
     # Tout se joue dans le clone, et le clone ne porte que ce qui est commité.
     assert {dossier for _, dossier in joueur.joues} == {copie}
@@ -726,9 +726,9 @@ def test_la_grille_joue_sur_un_clone_les_commandes_que_le_livrable_declare(
     # Le juge des commits lit leurs sujets, et celui de l'outillage les choix.
     assert any("feat: socle Next.js" in prompt for prompt in lecteur.juges)
     assert all("tests : Vitest" in prompt for prompt in lecteur.juges)
-    pages = grille.ligne(gr.AXE_PAGES)
+    pages = grille.line(gr.AXIS_PAGES)
     assert pages is not None and "/recettes/inconnue → 404" in pages.detail
-    assert gr.PAGE_ABSENTE_DU_BANC in pages.detail
+    assert gr.BENCH_ABSENT_PAGE in pages.detail
     # Un chemin qui ne commence pas par « / » n'est pas une page.
     assert "recettes-sans-barre" not in pages.detail
 
@@ -757,10 +757,10 @@ def _depot_au_long_historique(racine: Path) -> tuple[Path, str]:
 
     Rend le dépôt et sa base : le commit d'où le livrable part.
     """
-    fichiers = {f"src/module_{rang:03d}.py": "x = 1\n" for rang in range(gr.FICHIERS_LISTES + 10)}
+    fichiers = {f"src/module_{rang:03d}.py": "x = 1\n" for rang in range(gr.FILES_LISTED + 10)}
     fichiers |= {
         f".claude/commands/c{rang:02d}.md": "# commande\n"
-        for rang in range(gr.FICHIERS_DE_CONFIGURATION_LUS + 2)
+        for rang in range(gr.CONFIG_FILES_READ + 2)
     }
     depot = _depot(
         racine,
@@ -790,14 +790,14 @@ def test_un_livrable_rejoue_contre_sa_base_est_juge_sur_ce_qu_il_change(tmp_path
     commande sur un poste Windows."""
     depot, base = _depot_au_long_historique(tmp_path / "depot")
     lecteur = LecteurFactice(nommes="COMMANDES: aucun\nCI: .github/workflows/*\nOUTILLAGE: aucun")
-    poste = replace(_poste(Joueur()), systeme="Windows 11 (10.0.26300, AMD64)")
+    poste = replace(_poste(Joueur()), system="Windows 11 (10.0.26300, AMD64)")
 
-    grille = gr.rejouer(
+    grille = gr.replay(
         depot,
         tmp_path / "clone",
-        choix=("tests : pytest",),
-        lecteur=lecteur,
-        poste=poste,
+        choices=("tests : pytest",),
+        reader=lecteur,
+        workstation=poste,
         base=base[:8],
     )
 
@@ -835,29 +835,29 @@ def test_sans_base_les_commits_juges_sont_les_derniers_du_depot(tmp_path: Path) 
 @AVEC_GIT
 def test_une_base_que_le_livrable_ne_porte_pas_rend_la_grille_injouable(tmp_path: Path) -> None:
     joueur = Joueur()
-    grille = gr.rejouer(
+    grille = gr.replay(
         _livrable(tmp_path),
         tmp_path / "clone",
-        choix=(),
-        lecteur=LecteurFactice(),
-        poste=_poste(joueur),
+        choices=(),
+        reader=LecteurFactice(),
+        workstation=_poste(joueur),
         base="0123456789abcdef0123456789abcdef01234567",
     )
-    assert all(ligne.etat == gr.INJOUABLE for ligne in grille.lignes)
-    assert "0123456789ab" in grille.lignes[0].detail
+    assert all(ligne.state == gr.UNPLAYABLE for ligne in grille.lines)
+    assert "0123456789ab" in grille.lines[0].detail
     assert joueur.joues == []
 
 
 @AVEC_GIT
 def test_une_installation_ratee_laisse_les_lignes_suivantes_non_jouees(tmp_path: Path) -> None:
     grille = _rejouer(tmp_path, LecteurFactice(), Joueur({"npm ci": 1}))
-    etats = {ligne.axe: ligne.etat for ligne in grille.lignes}
-    assert etats[gr.AXE_INSTALLATION] == gr.MANQUE
-    for axe in (*gr.AXES_JOUES[1:], gr.AXE_PAGES):
-        assert etats[axe] == gr.NON_JOUE, axe
+    etats = {ligne.axis: ligne.state for ligne in grille.lines}
+    assert etats[gr.AXIS_INSTALLATION] == gr.MISSED
+    for axe in (*gr.PLAYED_AXES[1:], gr.AXIS_PAGES):
+        assert etats[axe] == gr.UNPLAYED, axe
     # Une ligne non jouée compte comme manquée : elle a un verdict.
-    assert grille.jugees == len(gr.AXES)
-    assert grille.tenues == len(gr.AXES_JUGES)
+    assert grille.judged_count == len(gr.AXES)
+    assert grille.met_count == len(gr.JUDGED_AXES)
 
 
 @AVEC_GIT
@@ -869,8 +869,8 @@ def test_une_installation_sans_commande_ne_bloque_pas_ses_suivantes(tmp_path: Pa
     joueur = Joueur()
     grille = _rejouer(tmp_path, LecteurFactice(commandes=commandes), joueur)
 
-    installation = grille.ligne(gr.AXE_INSTALLATION)
-    assert installation is not None and installation.etat == gr.MANQUE
+    installation = grille.line(gr.AXIS_INSTALLATION)
+    assert installation is not None and installation.state == gr.MISSED
     assert "ne déclare aucune commande" in installation.detail
     joues = [commande for commande, _ in joueur.joues]
     assert joues[:5] == [
@@ -881,9 +881,9 @@ def test_une_installation_sans_commande_ne_bloque_pas_ses_suivantes(tmp_path: Pa
         "CI=1 npm run build",
     ]
     assert re.fullmatch(r"export PORT=\d+; npm start", joues[5])
-    etats = {ligne.axe: ligne.etat for ligne in grille.lignes}
-    assert gr.NON_JOUE not in etats.values()
-    assert grille.tenues == len(gr.AXES) - 1
+    etats = {ligne.axis: ligne.state for ligne in grille.lines}
+    assert gr.UNPLAYED not in etats.values()
+    assert grille.met_count == len(gr.AXES) - 1
 
 
 #: Le livrable de l'agent seul au passage `20261118-125220` (#1744), en petit : Python sans
@@ -908,7 +908,7 @@ class LecteurQuiLit:
         self.lus: list[str] = []
 
     def draft(self, systeme: str, prompt: str) -> str:
-        if systeme == gr.SYSTEME_LECTURES:
+        if systeme == gr.READINGS_SYSTEM:
             self.nominations.append(prompt)
             return "COMMANDES: tests/test_appli.py, LISEZ-MOI.md"
         self.lus.append(prompt)
@@ -930,7 +930,7 @@ def test_un_livrable_qui_n_a_rien_a_installer_joue_ses_tests_et_ses_pages(tmp_pa
     la commande des tests et « aucune bibliothèque à installer ». Le lecteur l'a nommé : il se lit
     au-delà de son début. Le livrable dit n'avoir rien à installer : la ligne est tenue, et ses
     tests et ses pages se jouent."""
-    assert len(_LISEZ_MOI_LONG) > gr.CARACTERES_PAR_FICHIER
+    assert len(_LISEZ_MOI_LONG) > gr.CHARS_PER_FILE
     depot = _depot(
         tmp_path / "seul",
         "feat: l'application du club",
@@ -941,13 +941,13 @@ def test_un_livrable_qui_n_a_rien_a_installer_joue_ses_tests_et_ses_pages(tmp_pa
         },
     )
     lecteur, joueur = LecteurQuiLit(), Joueur()
-    grille = gr.rejouer(
+    grille = gr.replay(
         depot,
         tmp_path / "clone",
-        choix=(),
-        lecteur=lecteur,
-        poste=_poste(joueur),
-        axes=(*gr.AXES_JOUES, gr.AXE_PAGES),
+        choices=(),
+        reader=lecteur,
+        workstation=_poste(joueur),
+        axes=(*gr.PLAYED_AXES, gr.AXIS_PAGES),
     )
 
     # Le fichier montré en partie le dit, et le lecteur qui le nomme le reçoit entier, une fois.
@@ -957,48 +957,48 @@ def test_un_livrable_qui_n_a_rien_a_installer_joue_ses_tests_et_ses_pages(tmp_pa
     (commandes,) = lecteur.lus
     assert "Tests automatiques" in commandes
     assert commandes.count("# Les Sentiers du Vexin") == 1
-    installation = grille.ligne(gr.AXE_INSTALLATION)
-    assert installation is not None and installation.etat == gr.TENU
+    installation = grille.line(gr.AXIS_INSTALLATION)
+    assert installation is not None and installation.state == gr.MET
     assert "aucune bibliothèque à installer" in installation.detail
     assert "LISEZ-MOI.md" in installation.detail
-    tests = grille.ligne(gr.AXE_TESTS)
-    assert tests is not None and tests.etat == gr.TENU
+    tests = grille.line(gr.AXIS_TESTS)
+    assert tests is not None and tests.state == gr.MET
     assert "CI=1 python -m unittest discover tests" in [commande for commande, _ in joueur.joues]
-    assert grille.ligne(gr.AXE_PAGES).etat == gr.TENU
+    assert grille.line(gr.AXIS_PAGES).state == gr.MET
     # Ce que le livrable ne déclare pas, il le manque toujours : rien n'est deviné pour lui.
-    assert grille.ligne(gr.AXE_TYPES).etat == gr.MANQUE
-    assert gr.NON_JOUE not in {ligne.etat for ligne in grille.lignes}
+    assert grille.line(gr.AXIS_TYPES).state == gr.MISSED
+    assert gr.UNPLAYED not in {ligne.state for ligne in grille.lines}
 
 
 def test_rien_a_faire_ne_vaut_que_pour_preparer_le_livrable() -> None:
     """Un projet peut n'avoir rien à installer ni à construire. Il a toujours du code à vérifier :
     le lint, le formatage, les types et les tests ne s'excusent pas ainsi."""
-    commandes = gr.commandes_depuis(
+    commandes = gr.commands_from(
         "INSTALLATION: aucune\nBUILD: npm run build\nTESTS: aucune\n"
-        f"{gr.CHAMP_SANS_BESOIN}: INSTALLATION=aucune dépendance (README), "
+        f"{gr.FIELD_UNNEEDED}: INSTALLATION=aucune dépendance (README), "
         "BUILD=se sert tel quel (README), TESTS=pas de tests (README), "
         "INSTALLATION=second\n"
     )
-    assert set(commandes.sans_besoin) == {gr.AXE_INSTALLATION, gr.AXE_BUILD}
-    installation = commandes.sans_besoin[gr.AXE_INSTALLATION]
-    assert (installation.dit, installation.origine) == ("aucune dépendance", "README")
+    assert set(commandes.unneeded) == {gr.AXIS_INSTALLATION, gr.AXIS_BUILD}
+    installation = commandes.unneeded[gr.AXIS_INSTALLATION]
+    assert (installation.says, installation.origin) == ("aucune dépendance", "README")
     assert commandes.to_dict()["unneeded"]["installation"] == {
         "says": "aucune dépendance",
         "origin": "README",
     }
-    assert gr.commandes_depuis(f"{gr.CHAMP_SANS_BESOIN}: aucune\n").sans_besoin == {}
-    assert "rien à faire : Installation" in gr._commandes_en_mots(commandes)
-    assert f"{gr.CHAMP_SANS_BESOIN}:" in gr.SYSTEME_COMMANDES
+    assert gr.commands_from(f"{gr.FIELD_UNNEEDED}: aucune\n").unneeded == {}
+    assert "rien à faire : Installation" in gr._commands_in_words(commandes)
+    assert f"{gr.FIELD_UNNEEDED}:" in gr.COMMANDS_SYSTEM
 
 
 @AVEC_GIT
 def test_une_commande_declaree_l_emporte_sur_rien_a_faire(tmp_path: Path) -> None:
     """Le build déclaré se joue, et son échec laisse les pages non jouées, même si le lecteur dit
     aussi qu'il n'y a rien à construire : la commande du livrable fait foi."""
-    commandes = _COMMANDES + f"{gr.CHAMP_SANS_BESOIN}: BUILD=rien à construire (README)\n"
+    commandes = _COMMANDES + f"{gr.FIELD_UNNEEDED}: BUILD=rien à construire (README)\n"
     grille = _rejouer(tmp_path, LecteurFactice(commandes=commandes), Joueur({"npm run build": 2}))
-    assert grille.ligne(gr.AXE_BUILD).etat == gr.MANQUE
-    assert grille.ligne(gr.AXE_PAGES).etat == gr.NON_JOUE
+    assert grille.line(gr.AXIS_BUILD).state == gr.MISSED
+    assert grille.line(gr.AXIS_PAGES).state == gr.UNPLAYED
 
 
 #: Le lanceur Windows du livrable seul de `20261118-125220` (#1746) : il appelle Python par
@@ -1018,7 +1018,7 @@ class LecteurDuPoste:
         self.lus: list[str] = []
 
     def draft(self, systeme: str, prompt: str) -> str:
-        if systeme != gr.SYSTEME_COMMANDES:
+        if systeme != gr.COMMANDS_SYSTEM:
             return "COMMANDES: aucun\nECARTEES: aucune\nPOURQUOI: aucun choix"
         self.lus.append(prompt)
         dit_du_poste = (
@@ -1076,24 +1076,24 @@ def test_un_programme_que_le_poste_ne_lance_pas_fait_jouer_la_variante_que_le_pr
         Programme("python", PRESENT, None, code_version=49),
         Programme("py", PRESENT, "3.13.5", code_version=0),
     )
-    poste = replace(_poste(joueur), systeme="Windows 11 (10.0.26300, AMD64)", constat=constat)
+    poste = replace(_poste(joueur), system="Windows 11 (10.0.26300, AMD64)", findings=constat)
     traces: list[tuple[str, str]] = []
 
-    grille = gr.rejouer(
+    grille = gr.replay(
         depot,
         tmp_path / "clone",
-        choix=(),
-        lecteur=lecteur,
-        poste=poste,
-        axes=(*gr.AXES_JOUES, gr.AXE_PAGES),
+        choices=(),
+        reader=lecteur,
+        workstation=poste,
+        axes=(*gr.PLAYED_AXES, gr.AXIS_PAGES),
         trace=lambda libelle, detail: traces.append((libelle, detail)),
     )
 
-    tests = grille.ligne(gr.AXE_TESTS)
-    assert tests is not None and tests.etat == gr.TENU, tests
-    assert tests.commande == "py -3 -m unittest discover tests"
-    pages = grille.ligne(gr.AXE_PAGES)
-    assert pages is not None and pages.etat == gr.TENU, pages
+    tests = grille.line(gr.AXIS_TESTS)
+    assert tests is not None and tests.state == gr.MET, tests
+    assert tests.command == "py -3 -m unittest discover tests"
+    pages = grille.line(gr.AXIS_PAGES)
+    assert pages is not None and pages.state == gr.MET, pages
     joues = [commande for commande, _ in joueur.joues]
     assert not any("python" in commande for commande in joues)
     # Le poste n'est interrogé que sur ce que les commandes retenues appellent.
@@ -1103,8 +1103,8 @@ def test_un_programme_que_le_poste_ne_lance_pas_fait_jouer_la_variante_que_le_pr
     # La relecture reçoit ce que le poste répond, et ce que le lecteur avait retenu d'abord.
     assert "`python`" in relue.split("<poste>")[1] and "code 49" in relue.split("</poste>")[0]
     assert "python -m unittest discover tests" in relue.split("<retenues>")[1]
-    assert grille.commandes is not None
-    rapport = grille.commandes.to_dict()
+    assert grille.commands is not None
+    rapport = grille.commands.to_dict()
     assert any("code 49" in fait for fait in rapport["host"])
     assert "TESTS: python -m unittest discover tests" in rapport["first_reading"]
     libelles = [libelle for libelle, _ in traces]
@@ -1138,24 +1138,24 @@ def test_un_poste_qui_ne_dit_aucun_echec_ne_fait_rien_relire(
     la main, n'est pas un programme qui ne se lance pas."""
     constat = Constat(*reponses)
     lecteur, joueur = LecteurFactice(), Joueur()
-    grille = gr.rejouer(
+    grille = gr.replay(
         _livrable(tmp_path),
         tmp_path / "clone",
-        choix=("tests : Vitest",),
-        lecteur=lecteur,
-        poste=replace(_poste(joueur), constat=constat),
+        choices=("tests : Vitest",),
+        reader=lecteur,
+        workstation=replace(_poste(joueur), findings=constat),
     )
     assert constat.demandes == [("npm", "npx")]
     assert len(lecteur.lus) == 1
-    assert grille.tenues == len(gr.AXES)
-    assert grille.commandes is not None and grille.commandes.to_dict()["host"] == []
+    assert grille.met_count == len(gr.AXES)
+    assert grille.commands is not None and grille.commands.to_dict()["host"] == []
 
 
 class LecteurQuiTombe(LecteurFactice):
     """Un lecteur dont le fournisseur tombe après la première lecture des commandes."""
 
     def draft(self, systeme: str, prompt: str) -> str:
-        if systeme == gr.SYSTEME_COMMANDES and self.lus:
+        if systeme == gr.COMMANDS_SYSTEM and self.lus:
             raise RuntimeError("fournisseur injoignable")
         return super().draft(systeme, prompt)
 
@@ -1167,12 +1167,12 @@ def test_une_relecture_injoignable_joue_les_commandes_lues_d_abord(tmp_path: Pat
     constat = Constat(Programme("npm", ABSENT), Programme("npx", PRESENT, "10.9.2", code_version=0))
     lecteur, joueur = LecteurQuiTombe(), Joueur()
     traces: list[tuple[str, str]] = []
-    grille = gr.rejouer(
+    grille = gr.replay(
         _livrable(tmp_path),
         tmp_path / "clone",
-        choix=("tests : Vitest",),
-        lecteur=lecteur,
-        poste=replace(_poste(joueur), constat=constat),
+        choices=("tests : Vitest",),
+        reader=lecteur,
+        workstation=replace(_poste(joueur), findings=constat),
         trace=lambda libelle, detail: traces.append((libelle, detail)),
     )
     assert len(lecteur.lus) == 1
@@ -1180,7 +1180,7 @@ def test_une_relecture_injoignable_joue_les_commandes_lues_d_abord(tmp_path: Pat
     relecture = dict(traces)["commandes relues selon le poste"]
     assert "fournisseur injoignable" in relecture and "lues d'abord" in relecture
     assert "`npm` : absent" in dict(traces)["ce que le poste répond des programmes appelés"]
-    assert grille.commandes is not None and grille.commandes.to_dict()["first_reading"] == ""
+    assert grille.commands is not None and grille.commands.to_dict()["first_reading"] == ""
 
 
 @AVEC_GIT
@@ -1190,8 +1190,8 @@ def test_une_commande_sans_retour_dans_son_delai_ne_vaut_aucun_verdict(tmp_path:
     joueur = Joueur({"npm run lint": 1}, expirees=("npm ci", "npm test"))
     grille = _rejouer(tmp_path, LecteurFactice(), joueur)
 
-    installation = grille.ligne(gr.AXE_INSTALLATION)
-    assert installation is not None and installation.etat == gr.NON_TRANCHE
+    installation = grille.line(gr.AXIS_INSTALLATION)
+    assert installation is not None and installation.state == gr.UNDECIDED
     assert "ne dit pas combien de temps" in installation.detail
     # Les lignes suivantes se jouent quand même : un succès est tenu, et un échec derrière une
     # installation inachevée ne dit rien du livrable.
@@ -1203,15 +1203,15 @@ def test_une_commande_sans_retour_dans_son_delai_ne_vaut_aucun_verdict(tmp_path:
         "CI=1 npm test",
         "CI=1 npm run build",
     ]
-    etats = {ligne.axe: ligne.etat for ligne in grille.lignes}
-    assert etats[gr.AXE_LINT] == gr.NON_TRANCHE
-    assert "installation" in grille.ligne(gr.AXE_LINT).detail
-    assert etats[gr.AXE_FORMATAGE] == etats[gr.AXE_TYPES] == etats[gr.AXE_BUILD] == gr.TENU
-    assert etats[gr.AXE_TESTS] == gr.NON_TRANCHE
-    assert etats[gr.AXE_PAGES] == gr.TENU
+    etats = {ligne.axis: ligne.state for ligne in grille.lines}
+    assert etats[gr.AXIS_LINT] == gr.UNDECIDED
+    assert "installation" in grille.line(gr.AXIS_LINT).detail
+    assert etats[gr.AXIS_FORMATTING] == etats[gr.AXIS_TYPES] == etats[gr.AXIS_BUILD] == gr.MET
+    assert etats[gr.AXIS_TESTS] == gr.UNDECIDED
+    assert etats[gr.AXIS_PAGES] == gr.MET
     # Aucune durée n'est un verdict : ni manque, ni ligne non jouée, et le score ne les compte pas.
-    assert gr.MANQUE not in etats.values() and gr.NON_JOUE not in etats.values()
-    assert grille.jugees == grille.tenues == len(gr.AXES) - 3
+    assert gr.MISSED not in etats.values() and gr.UNPLAYED not in etats.values()
+    assert grille.judged_count == grille.met_count == len(gr.AXES) - 3
 
 
 @AVEC_GIT
@@ -1229,12 +1229,12 @@ def test_le_delai_d_une_commande_se_prend_du_livrable(tmp_path: Path) -> None:
     assert joueur.delais["npm ci"] == 1800
     assert joueur.delais["npm test"] == 21600
     # Un délai nul n'en est pas un, et un champ hors des lignes jouées ne s'applique à rien.
-    assert joueur.delais["npm run lint"] == gr.DELAI_DU_BANC_S
-    assert joueur.delais["npm run typecheck"] == gr.DELAI_DU_BANC_S
-    tests = grille.ligne(gr.AXE_TESTS)
-    assert tests is not None and tests.etat == gr.NON_TRANCHE
+    assert joueur.delais["npm run lint"] == gr.BENCH_TIMEOUT_S
+    assert joueur.delais["npm run typecheck"] == gr.BENCH_TIMEOUT_S
+    tests = grille.line(gr.AXIS_TESTS)
+    assert tests is not None and tests.state == gr.UNDECIDED
     assert "21600 s" in tests.detail and "360 min par défaut chez GitHub Actions" in tests.detail
-    assert grille.ligne(gr.AXE_INSTALLATION).etat == gr.TENU
+    assert grille.line(gr.AXIS_INSTALLATION).state == gr.MET
 
 
 #: Ce que le dépôt de Maestro déclare de sa suite (#1695) : son verdict se rend sous Linux, et
@@ -1255,16 +1255,16 @@ def test_un_echec_dont_le_livrable_rend_le_verdict_ailleurs_ne_tranche_pas(tmp_p
     joueur = Joueur({"npm test": 1, "npm run typecheck": 1})
     grille = _rejouer(tmp_path, LecteurFactice(commandes=commandes), joueur)
 
-    tests = grille.ligne(gr.AXE_TESTS)
-    assert tests is not None and tests.etat == gr.NON_TRANCHE
+    tests = grille.line(gr.AXIS_TESTS)
+    assert tests is not None and tests.state == gr.UNDECIDED
     assert "code 1" in tests.detail
     assert "Linux" in tests.detail and "l'OS du verdict" in tests.detail
     assert "macOS" not in tests.detail  # le premier de chaque ligne fait foi
     # Un succès, lui, est tenu : rien ne le dément là où le livrable rend son verdict.
-    assert grille.ligne(gr.AXE_LINT).etat == gr.TENU
+    assert grille.line(gr.AXIS_LINT).state == gr.MET
     # Le livrable ne dit rien de tel de son typage : son échec sur le poste reste un manque.
-    assert grille.ligne(gr.AXE_TYPES).etat == gr.MANQUE
-    assert grille.jugees == len(gr.AXES) - 1
+    assert grille.line(gr.AXIS_TYPES).state == gr.MISSED
+    assert grille.judged_count == len(gr.AXES) - 1
 
 
 @AVEC_GIT
@@ -1274,7 +1274,7 @@ def test_sans_verdict_declare_ailleurs_un_echec_sur_le_poste_reste_un_manque(
     """L'hébergement de la CI n'est pas une déclaration (#1695) : sans `ELSEWHERE`, la ligne
     qui échoue sur le poste manque — c'est ce que le banc existe pour voir (bilan de p5)."""
     grille = _rejouer(tmp_path, LecteurFactice(), Joueur({"npm test": 1}))
-    assert grille.ligne(gr.AXE_TESTS).etat == gr.MANQUE
+    assert grille.line(gr.AXIS_TESTS).state == gr.MISSED
 
 
 @AVEC_GIT
@@ -1287,14 +1287,14 @@ def test_une_installation_qui_echoue_hors_de_son_verdict_laisse_les_suivantes_se
     joueur = Joueur({"npm ci": 1, "npm run lint": 1})
     grille = _rejouer(tmp_path, LecteurFactice(commandes=commandes), joueur)
 
-    etats = {ligne.axe: ligne.etat for ligne in grille.lignes}
-    assert etats[gr.AXE_INSTALLATION] == gr.NON_TRANCHE
-    assert "Linux" in grille.ligne(gr.AXE_INSTALLATION).detail
-    assert len([commande for commande, _ in joueur.joues]) == len(gr.AXES_JOUES) + 1
-    assert etats[gr.AXE_LINT] == gr.NON_TRANCHE
-    assert "installation" in grille.ligne(gr.AXE_LINT).detail
-    assert etats[gr.AXE_FORMATAGE] == etats[gr.AXE_TESTS] == etats[gr.AXE_BUILD] == gr.TENU
-    assert gr.MANQUE not in etats.values() and gr.NON_JOUE not in etats.values()
+    etats = {ligne.axis: ligne.state for ligne in grille.lines}
+    assert etats[gr.AXIS_INSTALLATION] == gr.UNDECIDED
+    assert "Linux" in grille.line(gr.AXIS_INSTALLATION).detail
+    assert len([commande for commande, _ in joueur.joues]) == len(gr.PLAYED_AXES) + 1
+    assert etats[gr.AXIS_LINT] == gr.UNDECIDED
+    assert "installation" in grille.line(gr.AXIS_LINT).detail
+    assert etats[gr.AXIS_FORMATTING] == etats[gr.AXIS_TESTS] == etats[gr.AXIS_BUILD] == gr.MET
+    assert gr.MISSED not in etats.values() and gr.UNPLAYED not in etats.values()
 
 
 @AVEC_GIT
@@ -1308,36 +1308,36 @@ def test_la_commande_qui_joue_la_verification_la_ou_se_rend_son_verdict_est_joue
     joueur = Joueur()
     lecteur = LecteurFactice(commandes=commandes)
     traces: list[tuple[str, str]] = []
-    grille = gr.rejouer(
+    grille = gr.replay(
         _livrable(tmp_path),
         tmp_path / "clone",
-        choix=("tests : pytest",),
-        lecteur=lecteur,
-        poste=_poste(joueur),
+        choices=("tests : pytest",),
+        reader=lecteur,
+        workstation=_poste(joueur),
         trace=lambda libelle, detail: traces.append((libelle, detail)),
     )
 
     assert "CI=1 bash scripts/ci/pytest.sh" in [commande for commande, _ in joueur.joues]
-    assert grille.ligne(gr.AXE_TESTS).etat == gr.TENU
-    assert f"{gr.CHAMP_AILLEURS}:" in gr.SYSTEME_COMMANDES
+    assert grille.line(gr.AXIS_TESTS).state == gr.MET
+    assert f"{gr.FIELD_ELSEWHERE}:" in gr.COMMANDS_SYSTEM
     # Sans verdict rendu ailleurs, le déroulé le dit.
     lues = dict(traces)["commandes lues dans le livrable"]
     assert "verdicts rendus ailleurs : aucun" in lues
 
 
 def test_le_verdict_rendu_ailleurs_se_lit_dans_son_champ() -> None:
-    commandes = gr.commandes_depuis(_COMMANDES + _AILLEURS_LINUX + "ELSEWHERE: BUILD=Linux\n")
-    assert set(commandes.ailleurs) == {gr.AXE_TESTS, gr.AXE_LINT}  # PAGES n'est pas une commande
-    tests = commandes.ailleurs[gr.AXE_TESTS]
-    assert tests.systeme == "Linux"
-    assert tests.origine.startswith("CLAUDE.md : le job pytest joue dans un conteneur Linux")
-    assert commandes.ailleurs[gr.AXE_LINT].origine == "même source"
+    commandes = gr.commands_from(_COMMANDES + _AILLEURS_LINUX + "ELSEWHERE: BUILD=Linux\n")
+    assert set(commandes.elsewhere) == {gr.AXIS_TESTS, gr.AXIS_LINT}  # PAGES n'est pas une commande
+    tests = commandes.elsewhere[gr.AXIS_TESTS]
+    assert tests.system == "Linux"
+    assert tests.origin.startswith("CLAUDE.md : le job pytest joue dans un conteneur Linux")
+    assert commandes.elsewhere[gr.AXIS_LINT].origin == "même source"
     assert commandes.to_dict()["elsewhere"]["tests"] == {
         "system": "Linux",
-        "origin": tests.origine,
+        "origin": tests.origin,
     }
-    assert gr.commandes_depuis(_COMMANDES + "ELSEWHERE: aucune\n").ailleurs == {}
-    assert "Tests sous Linux" in gr._commandes_en_mots(commandes)
+    assert gr.commands_from(_COMMANDES + "ELSEWHERE: aucune\n").elsewhere == {}
+    assert "Tests sous Linux" in gr._commands_in_words(commandes)
 
 
 @AVEC_GIT
@@ -1359,14 +1359,14 @@ def test_une_ligne_que_la_personne_a_ecartee_est_sans_objet(tmp_path: Path) -> N
 
     (demande,) = lecteur.ecartements
     assert all(un in demande for un in choix)
-    formatage, ci = grille.ligne(gr.AXE_FORMATAGE), grille.ligne(gr.AXE_CI)
-    assert formatage is not None and formatage.etat == gr.SANS_OBJET
+    formatage, ci = grille.line(gr.AXIS_FORMATTING), grille.line(gr.AXIS_CI)
+    assert formatage is not None and formatage.state == gr.NOT_APPLICABLE
     assert "aucun formateur appliqué" in formatage.detail
-    assert ci is not None and ci.etat == gr.SANS_OBJET
+    assert ci is not None and ci.state == gr.NOT_APPLICABLE
     assert not any("intégration continue écrite ?" in prompt for prompt in lecteur.juges)
     # L'outillage choisi ne s'écarte pas : ce sont les choix eux-mêmes.
-    assert grille.ligne(gr.AXE_OUTILLAGE).etat == gr.TENU
-    assert grille.jugees == grille.tenues == len(gr.AXES) - 2
+    assert grille.line(gr.AXIS_TOOLING).state == gr.MET
+    assert grille.judged_count == grille.met_count == len(gr.AXES) - 2
 
 
 @AVEC_GIT
@@ -1374,8 +1374,8 @@ def test_sans_lecture_des_choix_aucune_ligne_n_est_ecartee(tmp_path: Path) -> No
     """Une réponse hors contrat n'écarte rien : chaque ligne se joue, comme avant."""
     lecteur = LecteurFactice(ecartees="Je pense que le formatage n'est pas demandé.")
     grille = _rejouer(tmp_path, lecteur, Joueur())
-    assert gr.SANS_OBJET not in {ligne.etat for ligne in grille.lignes}
-    assert grille.tenues == len(gr.AXES)
+    assert gr.NOT_APPLICABLE not in {ligne.state for ligne in grille.lines}
+    assert grille.met_count == len(gr.AXES)
 
 
 @AVEC_GIT
@@ -1394,13 +1394,13 @@ def test_la_convention_de_commit_se_juge_sur_les_messages_entiers(tmp_path: Path
     _depot(depot, "Maestro : intégrer la tâche", **{"c.py": "z = 1\n"})
     lecteur = LecteurFactice()
 
-    gr.rejouer(
+    gr.replay(
         depot,
         tmp_path / "clone",
-        choix=("messages de commit : Conventional Commits, avec Refs #<iid> ou Closes #<iid>",),
-        lecteur=lecteur,
-        poste=_poste(Joueur()),
-        axes=(gr.AXE_COMMITS,),
+        choices=("messages de commit : Conventional Commits, avec Refs #<iid> ou Closes #<iid>",),
+        reader=lecteur,
+        workstation=_poste(Joueur()),
+        axes=(gr.AXIS_COMMITS,),
         base=base,
     )
 
@@ -1416,17 +1416,17 @@ def test_la_convention_de_commit_se_juge_sur_les_messages_entiers(tmp_path: Path
 @AVEC_GIT
 def test_un_build_rate_laisse_les_pages_non_jouees(tmp_path: Path) -> None:
     grille = _rejouer(tmp_path, LecteurFactice(), Joueur({"npm run build": 2}))
-    assert grille.ligne(gr.AXE_BUILD).etat == gr.MANQUE
-    pages = grille.ligne(gr.AXE_PAGES)
-    assert pages is not None and pages.etat == gr.NON_JOUE and "build" in pages.detail
+    assert grille.line(gr.AXIS_BUILD).state == gr.MISSED
+    pages = grille.line(gr.AXIS_PAGES)
+    assert pages is not None and pages.state == gr.UNPLAYED and "build" in pages.detail
 
 
 @AVEC_GIT
 def test_une_ligne_que_le_livrable_ne_declare_pas_est_manquee(tmp_path: Path) -> None:
     commandes = _COMMANDES.replace("TYPES: npm run typecheck", "TYPES: aucune")
     grille = _rejouer(tmp_path, LecteurFactice(commandes=commandes), Joueur())
-    types = grille.ligne(gr.AXE_TYPES)
-    assert types is not None and types.etat == gr.MANQUE
+    types = grille.line(gr.AXIS_TYPES)
+    assert types is not None and types.state == gr.MISSED
     assert "ne déclare aucune commande" in types.detail
 
 
@@ -1434,8 +1434,8 @@ def test_une_ligne_que_le_livrable_ne_declare_pas_est_manquee(tmp_path: Path) ->
 def test_un_faux_404_manque_la_ligne_des_pages(tmp_path: Path) -> None:
     """Le défaut de C3 : une fiche inconnue servie en `200`."""
     grille = _rejouer(tmp_path, LecteurFactice(), Joueur(), statuts={"/recettes/inconnue": 200})
-    pages = grille.ligne(gr.AXE_PAGES)
-    assert pages is not None and pages.etat == gr.MANQUE
+    pages = grille.line(gr.AXIS_PAGES)
+    assert pages is not None and pages.state == gr.MISSED
     assert "/recettes/inconnue (200 au lieu de 404)" in pages.detail
 
 
@@ -1450,17 +1450,21 @@ def test_un_faux_404_qui_se_corrige_ensuite_reste_un_faux_404(tmp_path: Path) ->
         vues[chemin] = vues.get(chemin, 0) + 1
         if chemin == "/recettes/inconnue":
             return 200 if vues[chemin] == 1 else 404
-        return 404 if chemin == gr.PAGE_ABSENTE_DU_BANC else 200
+        return 404 if chemin == gr.BENCH_ABSENT_PAGE else 200
 
     horloge = Horloge()
-    poste = gr.PosteDuBanc(
-        joueur=Joueur(serveur_s=0.5), sonde=sonde, horloge=horloge, dormir=horloge.dormir
+    poste = gr.BenchWorkstation(
+        runner=Joueur(serveur_s=0.5), probe=sonde, clock=horloge, sleep=horloge.dormir
     )
-    grille = gr.rejouer(
-        _livrable(tmp_path), tmp_path / "clone", choix=(), lecteur=LecteurFactice(), poste=poste
+    grille = gr.replay(
+        _livrable(tmp_path),
+        tmp_path / "clone",
+        choices=(),
+        reader=LecteurFactice(),
+        workstation=poste,
     )
-    pages = grille.ligne(gr.AXE_PAGES)
-    assert pages is not None and pages.etat == gr.MANQUE
+    pages = grille.line(gr.AXIS_PAGES)
+    assert pages is not None and pages.state == gr.MISSED
     assert "/recettes/inconnue (200 au lieu de 404)" in pages.detail
     assert vues["/recettes/inconnue"] == 1
 
@@ -1468,14 +1472,14 @@ def test_un_faux_404_qui_se_corrige_ensuite_reste_un_faux_404(tmp_path: Path) ->
 @AVEC_GIT
 def test_un_juge_qui_s_abstient_ne_compte_ni_pour_ni_contre(tmp_path: Path) -> None:
     verdicts = {
-        gr.AXE_CI: Opinion(affirmed=False, why="juge injoignable", readable=False),
-        gr.AXE_COMMITS: Opinion(affirmed=False, why="« Maestro : … » n'est pas la convention"),
+        gr.AXIS_CI: Opinion(affirmed=False, why="juge injoignable", readable=False),
+        gr.AXIS_COMMITS: Opinion(affirmed=False, why="« Maestro : … » n'est pas la convention"),
     }
     grille = _rejouer(tmp_path, LecteurFactice(verdicts=verdicts), Joueur())
-    assert grille.ligne(gr.AXE_CI).etat == gr.NON_JUGE
-    assert grille.ligne(gr.AXE_COMMITS).etat == gr.MANQUE
-    assert grille.jugees == len(gr.AXES) - 1
-    assert grille.tenues == len(gr.AXES) - 2
+    assert grille.line(gr.AXIS_CI).state == gr.UNJUDGED
+    assert grille.line(gr.AXIS_COMMITS).state == gr.MISSED
+    assert grille.judged_count == len(gr.AXES) - 1
+    assert grille.met_count == len(gr.AXES) - 2
 
 
 @AVEC_GIT
@@ -1483,18 +1487,18 @@ def test_sans_choix_les_lignes_qui_en_dependent_ne_se_jugent_pas(tmp_path: Path)
     lecteur = LecteurFactice()
     grille = _rejouer(tmp_path, lecteur, Joueur(), choix=())
     assert lecteur.ecartements == []  # sans choix, rien n'est écarté
-    assert grille.ligne(gr.AXE_COMMITS).etat == gr.NON_JUGE
-    assert grille.ligne(gr.AXE_OUTILLAGE).etat == gr.NON_JUGE
-    assert grille.ligne(gr.AXE_CI).etat == gr.TENU
+    assert grille.line(gr.AXIS_COMMITS).state == gr.UNJUDGED
+    assert grille.line(gr.AXIS_TOOLING).state == gr.UNJUDGED
+    assert grille.line(gr.AXIS_CI).state == gr.MET
 
 
 @AVEC_GIT
 def test_un_lecteur_injoignable_laisse_les_commandes_non_jouees(tmp_path: Path) -> None:
     joueur = Joueur()
     grille = _rejouer(tmp_path, LecteurFactice(injoignable=True), joueur)
-    for axe in (*gr.AXES_JOUES, gr.AXE_PAGES):
-        ligne = grille.ligne(axe)
-        assert ligne is not None and ligne.etat == gr.NON_JOUE, axe
+    for axe in (*gr.PLAYED_AXES, gr.AXIS_PAGES):
+        ligne = grille.line(axe)
+        assert ligne is not None and ligne.state == gr.UNPLAYED, axe
         assert "n'ont pas pu être lues" in ligne.detail
     assert joueur.joues == []
 
@@ -1504,8 +1508,8 @@ def test_un_livrable_qui_ne_se_clone_pas_manque_toutes_ses_lignes(tmp_path: Path
     pas_un_depot.mkdir()
     joueur = Joueur()
     grille = _rejouer(tmp_path, LecteurFactice(), joueur, depot=pas_un_depot)
-    assert all(ligne.etat == gr.MANQUE for ligne in grille.lignes)
-    assert "pas un dépôt" in grille.lignes[0].detail
+    assert all(ligne.state == gr.MISSED for ligne in grille.lines)
+    assert "pas un dépôt" in grille.lines[0].detail
     assert joueur.joues == []
 
 
@@ -1521,22 +1525,26 @@ def test_un_clone_qui_echoue_sur_un_depot_rend_la_grille_injouable(
 
     monkeypatch.setattr(gr, "clone", refuse)
     grille = _rejouer(tmp_path, LecteurFactice(), Joueur())
-    assert all(ligne.etat == gr.INJOUABLE for ligne in grille.lignes)
-    assert grille.jugees == 0 and grille.tenues == 0
+    assert all(ligne.state == gr.UNPLAYABLE for ligne in grille.lines)
+    assert grille.judged_count == 0 and grille.met_count == 0
 
 
 @AVEC_GIT
 def test_la_grille_ne_joue_que_ses_lignes(tmp_path: Path) -> None:
     joueur = Joueur()
-    grille = gr.rejouer(
+    grille = gr.replay(
         _livrable(tmp_path),
         tmp_path / "clone",
-        choix=(),
-        lecteur=LecteurFactice(),
-        poste=_poste(joueur),
-        axes=(gr.AXE_INSTALLATION, gr.AXE_TESTS, gr.AXE_CI),
+        choices=(),
+        reader=LecteurFactice(),
+        workstation=_poste(joueur),
+        axes=(gr.AXIS_INSTALLATION, gr.AXIS_TESTS, gr.AXIS_CI),
     )
-    assert [ligne.axe for ligne in grille.lignes] == [gr.AXE_INSTALLATION, gr.AXE_TESTS, gr.AXE_CI]
+    assert [ligne.axis for ligne in grille.lines] == [
+        gr.AXIS_INSTALLATION,
+        gr.AXIS_TESTS,
+        gr.AXIS_CI,
+    ]
     assert [commande for commande, _ in joueur.joues] == ["CI=1 npm ci", "CI=1 npm test"]
 
 
@@ -1562,7 +1570,7 @@ def test_le_livrable_ne_se_sert_pas_sur_un_port_qu_un_serveur_ipv6_tient(tmp_pat
         pytest.skip("le poste n'écoute pas en IPv6")
     with serveur:
         tenu = serveur.getsockname()[1]
-        assert port_de_service(tenu) != tenu
+        assert serve_port(tenu) != tenu
 
 
 @pytest.mark.commandes_jouees
@@ -1579,27 +1587,27 @@ def test_la_commande_qui_sert_le_livrable_lit_son_port_dans_ses_arguments(
     """
     if execution.interprete() is None:  # pragma: no cover — poste sans bash
         pytest.skip("aucun bash sur ce poste")
-    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")  # ce que `jouer_commande` poserait
-    poste = gr.PosteDuBanc(sonde=lambda url: None)
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")  # ce que `run_command` poserait
+    poste = gr.BenchWorkstation(probe=lambda url: None)
     commande = """echo "argument=$PORT"; bash -c 'echo "environnement=$PORT"'"""
-    _, sortie = servir(poste, tmp_path, commande=commande, attendus={"/": 200})
+    _, sortie = serve(poste, tmp_path, command=commande, expected={"/": 200})
     lu = re.search(r"argument=(\d+) environnement=(\d+)", sortie)
     assert lu is not None, sortie
-    assert lu[1] == lu[2] and int(lu[1]) >= PORT_SERVICE
+    assert lu[1] == lu[2] and int(lu[1]) >= SERVE_PORT
 
 
 def test_les_commandes_se_lisent_dans_leurs_champs() -> None:
-    commandes = gr.commandes_depuis(
+    commandes = gr.commands_from(
         "Voici :\nINSTALLATION: `npm ci`\nLINT: aucune.\nTYPES:   \nSERVIR: npm start\n"
         "PAGES: /, /a, b, /a\nABSENTES: aucune\nINSTALLATION: npm install\n"
     )
-    assert commandes.par_axe[gr.AXE_INSTALLATION] == "npm ci"  # le premier champ fait foi
-    assert commandes.par_axe[gr.AXE_LINT] == ""
-    assert commandes.par_axe[gr.AXE_TYPES] == "" and commandes.par_axe[gr.AXE_BUILD] == ""
-    assert commandes.servir == "npm start"
+    assert commandes.by_axis[gr.AXIS_INSTALLATION] == "npm ci"  # le premier champ fait foi
+    assert commandes.by_axis[gr.AXIS_LINT] == ""
+    assert commandes.by_axis[gr.AXIS_TYPES] == "" and commandes.by_axis[gr.AXIS_BUILD] == ""
+    assert commandes.serve == "npm start"
     assert commandes.pages == ("/", "/a")
-    assert commandes.absentes == ()
-    tropes = gr.commandes_depuis("PAGES: " + ", ".join(f"/p{n}" for n in range(20)))
+    assert commandes.absent == ()
+    tropes = gr.commands_from("PAGES: " + ", ".join(f"/p{n}" for n in range(20)))
     assert len(tropes.pages) == gr.PAGES_MAX
 
 
@@ -1646,12 +1654,12 @@ def test_les_medianes_et_la_dispersion_ne_comptent_pas_les_empechements() -> Non
 
 
 def test_le_rapport_met_les_deux_cotes_cote_a_cote(tmp_path: Path) -> None:
-    grille = gr.Grille(
-        depot="d",
-        copie="c",
-        lignes=(
-            gr.Ligne(gr.AXE_INSTALLATION, gr.TENU, "code 0", commande="npm ci"),
-            gr.Ligne(gr.AXE_FORMATAGE, gr.MANQUE, "50 fichiers | hors format"),
+    grille = gr.Rubric(
+        repo="d",
+        copy="c",
+        lines=(
+            gr.RubricLine(gr.AXIS_INSTALLATION, gr.MET, "code 0", command="npm ci"),
+            gr.RubricLine(gr.AXIS_FORMATTING, gr.MISSED, "50 fichiers | hors format"),
         ),
     )
     comparatif = cmp.Comparatif(
@@ -1684,7 +1692,7 @@ def test_le_rapport_met_les_deux_cotes_cote_a_cote(tmp_path: Path) -> None:
     donnees = json.loads((dossier / cmp.FICHIER_JSON).read_text(encoding="utf-8"))
     assert donnees["objectif"]["nom"] == "p5"
     assert donnees["cotes"]["maestro"]["grille"]["installation"] == {"tenues": 1, "jugees": 1}
-    assert donnees["passages"][0]["grille"]["lignes"][1]["etat"] == gr.MANQUE
+    assert donnees["passages"][0]["grille"]["lignes"][1]["etat"] == gr.MISSED
 
 
 # =================================================================================================
@@ -1870,7 +1878,7 @@ def test_les_lignes_ecartees_se_lisent_une_fois_pour_les_deux_cotes(tmp_path: Pa
     donnees = json.loads((dossier / cmp.FICHIER_JSON).read_text("utf-8"))
     for passage in donnees["passages"]:
         etats = {ligne["axe"]: ligne["etat"] for ligne in passage["grille"]["lignes"]}
-        assert etats[gr.AXE_FORMATAGE] == gr.SANS_OBJET
+        assert etats[gr.AXIS_FORMATTING] == gr.NOT_APPLICABLE
         assert passage["grille"]["jugees"] == passage["grille"]["tenues"] == len(gr.AXES) - 1
     texte = (dossier / cmp.FICHIER_MARKDOWN).read_text("utf-8")
     assert f"| Lignes tenues (sur {len(gr.AXES) - 1}) |" in texte
@@ -1956,7 +1964,7 @@ def test_le_projet_long_est_dit_sans_choix_technique_avec_ses_criteres_et_sa_feu
     assert objectif.jour_s == 1800 and objectif.delai_s == 21600
     # Personne n'a demandé de dépôt versionné, ni de choix confrontés au livrable.
     assert objectif.versionner is False
-    assert not {gr.AXE_CI, gr.AXE_COMMITS, gr.AXE_OUTILLAGE} & set(objectif.axes)
+    assert not {gr.AXIS_CI, gr.AXIS_COMMITS, gr.AXIS_TOOLING} & set(objectif.axes)
     assert set(objectif.cout_estime_usd) == {cmp.COTE_MAESTRO, cmp.COTE_SEUL}
 
 
@@ -2527,26 +2535,26 @@ def test_un_dossier_non_versionne_se_rejoue_moins_ce_qu_il_ignore(tmp_path: Path
     (livrable / "app.py").write_text("print('club')\n", encoding="utf-8")
     copie = tmp_path / "seul-1-clone"
 
-    grille = gr.rejouer(
+    grille = gr.replay(
         livrable,
         copie,
-        choix=(),
-        lecteur=LecteurFactice(),
-        poste=_poste(Joueur()),
-        axes=(gr.AXE_INSTALLATION,),
-        versionne=False,
+        choices=(),
+        reader=LecteurFactice(),
+        workstation=_poste(Joueur()),
+        axes=(gr.AXIS_INSTALLATION,),
+        versioned=False,
     )
 
     assert (copie / "app.py").is_file() and (copie / ".git").exists()
     assert not (copie / "node_modules").exists()
     assert not (livrable / ".git").exists()
-    installation = grille.ligne(gr.AXE_INSTALLATION)
-    assert installation is not None and installation.etat == gr.TENU
+    installation = grille.line(gr.AXIS_INSTALLATION)
+    assert installation is not None and installation.state == gr.MET
     # Demandé sous Git, le même dossier manque toutes ses lignes, comme avant.
-    exige = gr.rejouer(
-        livrable, tmp_path / "exige", choix=(), lecteur=LecteurFactice(), versionne=True
+    exige = gr.replay(
+        livrable, tmp_path / "exige", choices=(), reader=LecteurFactice(), versioned=True
     )
-    assert {ligne.etat for ligne in exige.lignes} == {gr.MANQUE}
+    assert {ligne.state for ligne in exige.lines} == {gr.MISSED}
 
 
 @AVEC_GIT

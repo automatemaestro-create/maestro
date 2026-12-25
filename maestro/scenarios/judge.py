@@ -1,8 +1,8 @@
 """What is judged on a **sentence** or on **relevance**: a model judges (#746, #1512).
 
 The comparative bench judges this way the end of a session (is it waiting for someone? has it
-finished?) and three lines of its grid — CI, commit convention, followed tooling
-(`maestro.scenarios.grille`): the caller writes its question (`ModelJudge.judge`), this
+finished?) and three lines of its rubric — CI, commit convention, followed tooling
+(`maestro.scenarios.rubric`): the caller writes its question (`ModelJudge.judge`), this
 module holds its shape and its asymmetry. None of these questions is settled by a
 list of words.
 
@@ -109,8 +109,8 @@ class ModelJudge:
     def judge(self, system: str, prompt: str) -> Opinion:
         """A judgment whose question the caller writes, in the module's shape (#1512).
 
-        The comparative bench judges three lines of its grid this way — CI, commit
-        convention, followed tooling (`maestro.scenarios.grille`) —, with the same
+        The comparative bench judges three lines of its rubric this way — CI, commit
+        convention, followed tooling (`maestro.scenarios.rubric`) —, with the same
         asymmetry: an unreachable judge abstains.
         """
         return self._judge(system, prompt)
@@ -119,7 +119,7 @@ class ModelJudge:
         """A free answer from the judgment model — raises if the provider does not answer (#1512).
 
         What the comparative bench asks for to read, in a deliverable, the commands
-        it declares (`maestro.scenarios.grille`). The caller reads the answer and is
+        it declares (`maestro.scenarios.rubric`). The caller reads the answer and is
         accountable for it: nothing is interpreted here.
         """
         provider, model = self._resolved()

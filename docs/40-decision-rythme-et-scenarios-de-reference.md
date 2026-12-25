@@ -263,7 +263,7 @@ de C2 (docs/50 § 1.2). Le rapport détaille les deux postes hors des agents, le
 runs. Le coût de l'agent seul est celui que rapporte l'adaptateur.
 
 Puis **chaque livrable se rejoue sur un clone propre**, selon la grille du bilan
-(`maestro/scenarios/grille.py`). Ce qui se rejoue est ce que le projet a commité, jamais ce que le
+(`maestro/scenarios/rubric.py`). Ce qui se rejoue est ce que le projet a commité, jamais ce que le
 run a laissé dans sa racine. La grille a dix lignes :
 
 - **installation, lint, formatage, types, tests et build** passent par la commande que **le

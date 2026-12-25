@@ -2506,7 +2506,7 @@ de l'oracle, de la feuille, d'une demande ou d'un motif, voyage **par un fichier
   - `deroule.md`, chaque geste, ce que la stack a rendu et le code du verbe ;
   - `faits.json` et `faits.md` : le projet, chaque run (statut, cause, cartes, coût), les
     arbitrages, les questions des agents et leurs réponses, le fil entier, le **coût lu au grand
-    livre du projet** (fil et conduite des runs compris, `cout_du_grand_livre`), les fichiers et les
+    livre du projet** (fil et conduite des runs compris, `ledger_cost`), les fichiers et les
     commits du projet, la durée et les `run_id` ;
   - `verdict.md`.
 
@@ -2529,7 +2529,7 @@ de l'oracle, de la feuille, d'une demande ou d'un motif, voyage **par un fichier
   ce qui manque pour jouer ce geste (projet, run) · `5` refusé (oracle retouché, API hors du banc,
   état non sauvé) · `6` le délai de `suivre` a passé et le run est encore en vol.
 - **La mécanique est tirée, pas réécrite.** Les gestes que les scénarios partageaient vivent dans
-  `maestro.scenarios.gestes` (naître dans le fil, accepter le projet et l'outiller, valider l'équipe,
+  `maestro.scenarios.actions` (naître dans le fil, accepter le projet et l'outiller, valider l'équipe,
   accorder, suivre, reprendre, lire le coût au grand livre, servir un livrable). Le comparatif et la
   grille les importent de là. Les tests sont dans [`tests/test_exercice.py`](../tests/test_exercice.py), qui
   joue les verbes contre un double de l'API ; un exercice joué sur la vraie stack en est la preuve.

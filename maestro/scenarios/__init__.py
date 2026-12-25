@@ -13,20 +13,20 @@ journey (#1568):
 What they share, each on one question:
 
 - `api` — the front door: the Control Tower API, over HTTP;
-- `gestes` — a person's actions on the real stack (#1569);
+- `actions` — a person's actions on the real stack (#1569);
 - `projects` — the trials' disposable workshops, their retention, and what is read in
   a project's repository after a run;
 - `restart` — cutting then bringing back up the API that serves the bench (#1408);
 - `judge` — what is judged on a sentence, answered by a model and never by a
   lexicon (#746);
-- `grille` and `criteria_coverage` — a deliverable replayed on a clean clone, line by
+- `rubric` and `criteria_coverage` — a deliverable replayed on a clean clone, line by
   line, and the objective's criteria it covers (#1512);
 - `bench_state` — the state an exercise saved, which `start.sh --etat-banc` reopens
   (#1164);
 - `report` — the verdict's inert objects.
 """
 
-from maestro.scenarios.gestes import Contexte
+from maestro.scenarios.actions import Context
 from maestro.scenarios.report import (
     VERDICT_GREEN,
     VERDICT_RED,
@@ -37,7 +37,7 @@ from maestro.scenarios.report import (
 __all__ = [
     "VERDICT_GREEN",
     "VERDICT_RED",
-    "Contexte",
+    "Context",
     "Report",
     "ScenarioResult",
 ]

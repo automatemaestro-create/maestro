@@ -71,7 +71,7 @@ from maestro.projects import ProjectStore
 from maestro.projects.settings import ProjectSettingsStore
 from maestro.providers.base import ModelProvider
 from maestro.sandbox import verification as execution
-from maestro.scenarios.gestes import reponse_a
+from maestro.scenarios.actions import answer_to
 
 # --- Le modèle doublé, et ce qu'un modèle rendrait ----------------------------------
 
@@ -657,5 +657,5 @@ def test_la_personne_sans_avis_retient_la_proposition_d_un_geste() -> None:
     """La personne sans avis d'un exercice prend la recommandation — ici faite d'un bloc."""
     question = _proposition_de(RECETTES).to_dict()
 
-    assert reponse_a(question) == (PROPOSITION_RETENUE, False)
-    assert reponse_a(QuestionOutillage.from_dict(QUESTION_FORGE).to_dict()) == ("github", False)
+    assert answer_to(question) == (PROPOSITION_RETENUE, False)
+    assert answer_to(QuestionOutillage.from_dict(QUESTION_FORGE).to_dict()) == ("github", False)
