@@ -117,6 +117,12 @@ gantt
 > sur le modèle du jour, et #1737 ventile le côté Maestro par famille. Un levier attend sa pièce :
 > la taille d'une tâche suit ce que la session du modèle tient. Aucune fonctionnalité n'entre avant
 > la 1.0, et aucune échéance ne bouge.
+>
+> Le même jour, **Maestro crée au-delà du web**
+> ([docs/58](./58-decision-maestro-cree-au-dela-du-web.md)). Modèles 3D, illustrations et animations
+> courtes d'abord, puis le scénario, puis le jeu, avec des outils libres. La personne choisit le
+> niveau du jeu sur une estimation de son coût, et un abonnement est différé. Un jalon neuf se range
+> après la 1.0, au 2028-02-11, et aucune autre échéance ne bouge.
 
 ---
 
@@ -2373,6 +2379,99 @@ Pourquoi rien ne bouge :
 
 > ⚠ **Ce résumé ne fait pas foi.** Les critères de #1737 sont dans sa description, et le levier
 > conditionnel dans la note du 2026-12-25 sur #1735. L'analyse entière est le corps de #1784.
+
+---
+
+## « Maestro crée au-delà du web » — modèles 3D, illustrations, animations, puis le jeu (2026-12-25)
+
+Ce chantier vient d'une demande du 2026-12-25, instruite par
+[`/idee`](../.claude/commands/idee.md) (#1013) et consignée par #1787. Il **étend** la vision du
+cahier des charges : la note de décision est
+[docs/58](./58-decision-maestro-cree-au-dela-du-web.md).
+
+> *« c'est pour rendre maestro complet dans tous les domaines de la création et pas seulement des
+> sites web et tous car les clients cibles sont larges »*
+
+| Milestone | Contenu | Échéance | Suivi |
+|---|---|---|---|
+| **Maestro crée au-delà du web — modèles 3D, illustrations, animations, puis le jeu, avec des outils libres** (jalon neuf, rail produit) | Un projet de création se mène de bout en bout avec des outils libres : les créations, vérifiées en les rendant et jouées au banc ; puis un scénario de jeu ; puis le jeu, si la personne le décide sur une estimation | **2028-02-11** (neuf) | **#1786** — #1787 → #1788 ∥ #1789 ∥ → #1790 → #1791 → #1792 |
+
+**Le constat.**
+- **L'architecture ne suppose aucun domaine.** L'équipe se propose selon le projet (docs/37),
+  l'outillage s'écrit dans des formats ouverts (docs/38), et un outil qui manque se propose au
+  moment où il manque (#1181).
+- **Rien n'a été éprouvé hors du web.** Tous les terrains du banc sont des applications ou des
+  sites, et la vérification d'une tâche ne juge pas encore une image rendue.
+- **Les outils libres se pilotent sans écran**, d'où leur intérêt pour un agent : Godot
+  (`--headless`), Blender (`-b`).
+- **Les outils de jeu cités par la personne sont libres** : Jolt, Terrain3D, Effekseer et Voxel
+  Tools sous MIT, Recast & Detour sous zlib. « Gratuit » se vérifie pourtant outil par outil :
+  Remotion n'est gratuit que pour 3 personnes au plus (docs/58 §2).
+
+**Le contenu.** Le parent **#1786** porte six lots, dans cet ordre :
+1. **#1787**, cette consignation : la note docs/58, cette section, le renvoi ⚠ de docs/00 et les
+   noms du glossaire.
+2. **#1788 ∥** : l'outillage d'un projet de création se propose avec la licence de chaque outil,
+   sans MCP ni service payant.
+3. **#1789 ∥** : une création se vérifie en la rendant. Le juge tranche un critère visuel sur une
+   image qui le montre.
+4. **#1790** : le banc comparatif joue un terrain « créations » (modèle 3D, illustration, animation
+   courte), par Maestro et par un agent seul. Il attend #1788 et #1789.
+5. **#1791** : un scénario de jeu naît des créations, et la personne décide de le réaliser, à quel
+   niveau, sur une estimation de son coût et de sa durée.
+6. **#1792** : le banc joue un petit jeu Godot bâti sur un scénario validé.
+
+**Place dans la file**, sur le rail produit :
+
+| Jalon | Échéance |
+| --- | --- |
+| « Maestro fait mieux qu'un agent seul » | 2028-01-31 |
+| Phase 9 | 2028-02-01 |
+| « Maestro 1.0 » | 2028-02-04 |
+| « Le niveau visuel », « Maestro simple », « Le mode conception », « Indépendant du modèle » | du 2028-02-07 au 2028-02-10 |
+| **« Maestro crée au-delà du web »** | **2028-02-11** (neuf) |
+
+Pourquoi ce rang :
+- **après la 1.0**, c'est la réponse de la personne. Élargir la cible avant le go/no-go viserait
+  une cible mouvante ([docs/48 §2.2](./48-decision-produit-pro-exploitable.md)) ;
+- **après les quatre jalons de fonctionnalités**, parce qu'il s'appuie sur eux. Le cahier d'un
+  jeu vient du mode conception, le meilleur modèle par métier vient de l'indépendance du modèle, et
+  une personne qui n'est pas développeuse a besoin de Maestro simple ;
+- **la date du 2028-02-11 était libre** : aucune autre échéance ne bouge.
+
+**La limite de quatre jalons en chantier**
+([docs/48 §0.5](./48-decision-produit-pro-exploitable.md)) appelle un arbitrage écrit, et le voici.
+Le jalon neuf n'ouvre aucun travail avant la 1.0 : ses lots sont en `prio::moyenne`, sauf cette
+consignation, et la file ne les atteint qu'après les jalons qui le précèdent.
+
+**Les arbitrages rendus.**
+- **Un jalon neuf** plutôt qu'un ajout à un jalon existant : le chantier porte ses propres critères
+  de sortie (C1 à C4, dans la description du jalon).
+- **Les créations avant le jeu**, comme la personne l'a dit. #1788 et #1789 sont parallélisables :
+  l'outillage et la vérification ne dépendent pas l'un de l'autre.
+- **Le niveau du jeu ne se borne pas.** Il s'estime, et la personne décide (docs/41).
+- **Pas de ticket pour l'abonnement** : il suppose des comptes, un serveur et des pièces sur le
+  coût réel, que #1791, #1790 et #1792 produiront (docs/58 §4).
+
+**Les réponses de la personne**, le 2026-12-25 :
+- **Q1, quand** : « Après la 1.0 », comme recommandé.
+- **Q2, le premier domaine** : les créations d'abord, puis le scénario, puis le jeu, au niveau que
+  la personne choisit en sachant ce qu'il coûte. À terme, un abonnement dira quel niveau est
+  inclus.
+
+**Ne bougent pas** :
+- le périmètre de la 1.0 ;
+- docs/41, docs/44 et la frontière d'écriture des agents.
+
+**Sont écartés ou différés** :
+- **un catalogue d'outils de création câblé dans Maestro** (docs/41) ;
+- **des serveurs MCP propres à la création** ;
+- **les modèles qui génèrent des images, de la vidéo ou du son**, souvent payants, qui reviennent
+  au jalon « Indépendant du modèle » ;
+- **l'abonnement**.
+
+> ⚠ **Ce résumé ne fait pas foi.** Les critères de sortie sont dans la description du jalon, et les
+> critères de chaque lot dans sa description. L'analyse entière est le corps de #1787.
 
 ---
 

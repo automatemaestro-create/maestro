@@ -13,6 +13,8 @@
 
 Construire un logiciel mobilise plusieurs métiers : gestion de projet, développement, base de données, infrastructure, design, qualité. Les assistants IA actuels aident métier par métier, mais ne **collaborent pas** entre eux et requièrent qu'un humain transporte le contexte de l'un à l'autre.
 
+> ⚠ **Étendu le 2026-12-25** ([docs/58](./58-decision-maestro-cree-au-dela-du-web.md), #1787). Maestro crée aussi des œuvres numériques livrées pour elles-mêmes : des modèles 3D, des illustrations, des animations courtes, puis des jeux, avec des outils libres. L'ordre est celui de la personne : les créations, puis le scénario, puis le jeu. La personne choisit le niveau du jeu sur une estimation de son coût. Le jalon vient après la 1.0.
+
 ### 1.2 La vision
 
 **Maestro** est une plateforme qui fait fonctionner une **équipe d'agents IA spécialisés** comme une véritable équipe produit. Vous donnez un objectif ; un agent orchestrateur le découpe en tâches, les confie automatiquement aux bons spécialistes, ceux-ci travaillent **en parallèle et de façon autonome**, et vous gardez le contrôle via une **console de supervision**.
