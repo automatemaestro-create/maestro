@@ -112,6 +112,11 @@ gantt
 > part sur le canal. Le jalon se place derrière la Phase 9 et devant les quatre jalons de
 > fonctionnalités, qui viennent après la 1.0, par la mise à jour. Le go/no-go se tranche enfin sur le
 > réel, par un parent neuf. Aucune échéance ne bouge.
+>
+> Le 2026-12-25, **les progrès de l'IA entrent par la mesure**. Le go/no-go se joue des deux côtés
+> sur le modèle du jour, et #1737 ventile le côté Maestro par famille. Un levier attend sa pièce :
+> la taille d'une tâche suit ce que la session du modèle tient. Aucune fonctionnalité n'entre avant
+> la 1.0, et aucune échéance ne bouge.
 
 ---
 
@@ -2266,6 +2271,108 @@ justement l'épreuve qui le dira au plus tôt, et au moindre coût.
 > `## Critères de sortie`, C1 à C4. Les critères de chaque ticket sont dans sa description. Ce sont
 > elles qui font foi au bouclage et à la clôture (docs/10 §3.4, §6), pas ce résumé. L'analyse
 > entière, mesures comprises, est le corps de #1740.
+
+---
+
+## « Les progrès de l'IA entrent par la mesure » — la 1.0 garde son cap (2026-12-25)
+
+Cette section vient d'une demande du 2026-12-25, instruite par
+[`/idee`](../.claude/commands/idee.md) (#1013) et consignée par #1784. Aucune décision n'est
+renversée : aucune note de décision n'est donc due, et aucun jalon ne naît.
+
+> *« avec l'avancée extraordinaire de l'IA en ce moment je veux que tu utilises le maximum de choses
+> qui pourraient faire en sorte que maestro soit parfait »* — puis : *« mais en gardant toujours le
+> but et l'objectif de maestro »*
+
+| Milestone | Contenu | Échéance | Suivi |
+|---|---|---|---|
+| *Maestro fait mieux qu'un agent seul* (jalon existant, rail produit) | Les progrès des modèles se mesurent des deux côtés du go/no-go, et le côté Maestro se ventile par famille pour désigner le prochain levier | 2028-01-31 (inchangée) | **#1737**, un critère ajouté ; note du 2026-12-25 sur **#1735** ; #1784 |
+
+**Le but, d'abord.** Maestro fait travailler une équipe d'agents spécialisés comme une équipe
+produit. Elle travaille en parallèle et en autonomie, la personne la dirige, et elle ne dépend
+d'aucun fournisseur ([cahier des charges §1.2](./00-cahier-des-charges.md), O7). La barre de la 1.0
+est *« mieux qu'un agent seul »* ([docs/48](./48-decision-produit-pro-exploitable.md), Q2 du
+2026-11-18). Une fonction ajoutée « parce que l'IA le permet » ne rapproche pas d'un `GO` :
+l'écart est **autour** de l'exécution ([docs/50 §0](./50-ecart-face-a-un-agent-seul.md)), et une
+fonction de plus y ajouterait du travail.
+
+**Le constat.**
+- **Maestro prend déjà les modèles neufs.** Chaque agent et le Chef de projet tournent sur la
+  dernière version de leur famille (#1269, #1270). Le banc comparatif joue les deux côtés sur le
+  même modèle.
+- **Le progrès des modèles relève la barre.** Sur `club-season`, le terrain du go/no-go (#1736),
+  l'agent seul a tenu 54 critères sur 54 en 52 min 29 s et 2 gestes, pour environ 7,4 $.
+- **Aucun passage Maestro n'a été joué** sur p5 ni sur `club-season` depuis les leviers.
+- **Le découpage ignore ce que le modèle tient.** Le Chef de projet découpe en tâches qui
+  « tiennent dans une session » (`maestro/orchestrator/playbook.md`, #1531), sans savoir ce qu'une
+  session du modèle de l'agent peut tenir. La fiche d'un fournisseur (#1757) dit ses outils, pas
+  l'ampleur du travail qu'une session porte. Or les 57 sessions démarrées à froid ont été la
+  première cause de coût sur p5 : +5,76 $ de cache écrit (docs/50 §0.3).
+
+**Le contenu.**
+- **#1737 se joue maintenant, puis #1738.** C'est le chemin déjà tracé (section « Maestro 1.0 »).
+  #1737 n'attend plus rien, puisque #1728 est livré.
+- **#1737 reçoit un quatrième critère.** Son rapport ventile le côté Maestro par famille, comme
+  docs/50 §2 :
+  - les tâches et les sessions ;
+  - le cache écrit ;
+  - la vérification et le juge ;
+  - le fil d'avant le run ;
+  - les arbitrages.
+
+  Il nomme la famille qui coûte le plus. Sans cette ventilation, un `NO-GO` ne dirait pas quoi
+  corriger. Elle ne coûte aucun passage de plus.
+- **Un levier conditionnel : la taille d'une tâche suit ce que la session du modèle tient.**
+  - **Le déclencheur.** Il s'ouvre si le premier passage Maestro de #1737 montre que les sessions
+    et le cache écrit restent la famille qui coûte le plus. Il s'ouvre alors par `/ticket-create`,
+    en lot de #1735.
+  - **Ce qu'il ferait.** Avec des modèles qui tiennent un projet de 50 min d'un trait, des tâches
+    plus grandes et moins nombreuses réduiraient les démarrages à froid. Maestro garderait ce que
+    l'agent seul n'a pas : le plan durable, la reprise, le parallélisme entre spécialistes et la
+    supervision.
+  - **Ce qu'il ne ferait pas.** Il ne brime rien ([docs/41](./41-decision-maestro-juge-il-ne-bride-pas.md)) :
+    la capacité se lit dans la fiche du modèle, jamais dans une constante. Il vaut pour tout
+    fournisseur ([docs/44](./44-decision-maestro-possede-ses-contrats.md)).
+
+**Place dans la file.** Aucune échéance ne bouge, et aucune priorité ne change. #1737, #1738, #645,
+#1516 et #1739 sont déjà `haute`. Le rail produit reste dans cet ordre :
+
+| Jalon | Échéance |
+| --- | --- |
+| « Maestro fait mieux qu'un agent seul » | 2028-01-31 |
+| Phase 9 | 2028-02-01 |
+| « Maestro 1.0 » | 2028-02-04 |
+| Les quatre jalons de fonctionnalités | du 2028-02-07 au 2028-02-10 |
+
+Pourquoi rien ne bouge :
+- l'idée **sert** le go/no-go, qui est déjà en tête ;
+- elle n'ajoute aucun chantier qui demanderait sa place.
+
+**Les arbitrages rendus.**
+- **Le levier se note sur #1735, sans ticket neuf.** Un ticket conditionnel risquerait de naître
+  sans jamais servir, et la décision se prend au bilan de #1737, que porte #1735.
+- **#1737 est étendu plutôt que doublé.** Ce sont les mêmes passages.
+- **Aucune question n'a été posée.** La seule possible, « des fonctionnalités IA avant la 1.0 ? », a
+  été tranchée le 2026-11-18 (Q1). La précision *« en gardant toujours le but »* la confirme.
+
+**Ne bougent pas.**
+- **Le périmètre de la 1.0** (Q1 du 2026-11-18) : le go/no-go et la Phase 9. Les jalons de
+  fonctionnalités viennent après la 1.0, par la mise à jour.
+- **docs/48** : le go/no-go d'abord, et les leviers tirés de la mesure.
+- **docs/41** : Maestro juge, il ne bride pas.
+- **docs/44** : Maestro possède ses contrats, et le fournisseur n'est qu'un adaptateur.
+- **Le jalon « Indépendant du modèle »**, après la 1.0. C'est lui qui laissera chaque spécialiste
+  prendre le meilleur modèle de son métier, hors Anthropic compris : le second moyen, de fond, de
+  tirer parti des progrès de l'IA.
+
+**Sont écartés.**
+- **Un jalon « IA de pointe »**, ou des fonctions d'agents plus autonomes avant la 1.0 : ce serait
+  une cible mouvante devant un go/no-go non tranché
+  ([docs/48 §2.2](./48-decision-produit-pro-exploitable.md)).
+- **Le levier ouvert avant la mesure** : ce serait un levier choisi sans pièce.
+
+> ⚠ **Ce résumé ne fait pas foi.** Les critères de #1737 sont dans sa description, et le levier
+> conditionnel dans la note du 2026-12-25 sur #1735. L'analyse entière est le corps de #1784.
 
 ---
 
