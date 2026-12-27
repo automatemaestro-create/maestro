@@ -366,7 +366,7 @@ ANCRE = "Phase 9 — Poste de travail : distribution"
 
 
 def chantiers(n: int, debut: int = 40) -> list[dict]:
-    """`n` jalons produit en chantier — ouverts, au moins un ticket ouvert —, échus avant l'ancre."""
+    """`n` jalons produit en chantier — ouverts avec un ticket ouvert —, échus avant l'ancre."""
     return [
         jalon(f"Chantier {i}", "", ouverts=2, fermes=1, numero=debut + i, echeance=f"2028-01-1{i}")
         for i in range(n)
@@ -415,7 +415,11 @@ def test_le_rail_d_outillage_n_a_pas_de_plafond(depot: Depot) -> None:
 def test_l_arbitrage_ouvre_le_jalon_et_s_ecrit_dans_sa_description(depot: Depot) -> None:
     depot.pose_etat(jalons=chantiers(4))
     cree = depot.lib(
-        "milestone-cree", "Un cinquième", "2028-03-01", "--arbitre", "la personne l'a décidé le 27/12"
+        "milestone-cree",
+        "Un cinquième",
+        "2028-03-01",
+        "--arbitre",
+        "la personne l'a décidé le 27/12",
     )
     assert cree.returncode == 0, cree.stderr
     assert "arbitrage consigné" in cree.stdout
@@ -423,7 +427,8 @@ def test_l_arbitrage_ouvre_le_jalon_et_s_ecrit_dans_sa_description(depot: Depot)
     assert neuf["due_on"] == "2028-03-01T00:00:00Z"
     description = neuf["description"]
     assert description.startswith("## Arbitrages\n\n- ")
-    assert "créé au 2028-03-01 : ouvert alors que le rail produit compte déjà 4 jalons" in description
+    regle = "créé au 2028-03-01 : ouvert alors que le rail produit compte déjà 4 jalons"
+    assert regle in description
     assert description.rstrip().endswith("Arbitrage : la personne l'a décidé le 27/12")
 
 
@@ -481,7 +486,8 @@ def test_deplacer_un_jalon_devant_l_ancre_est_refuse_sans_arbitrage(depot: Depot
 
 def test_l_arbitrage_s_ecrit_avant_l_echeance(depot: Depot) -> None:
     """La raison d'abord : un déplacement sans sa raison écrite est ce que la règle interdit."""
-    depot.pose_etat(jalons=[ancre(), jalon(JALON, "Cadrage.", ouverts=3, numero=21, echeance="2028-02-10")])
+    cadre = jalon(JALON, "Cadrage.", ouverts=3, numero=21, echeance="2028-02-10")
+    depot.pose_etat(jalons=[ancre(), cadre])
     pose = depot.lib("milestone-echeance", JALON, "2028-01-20", "--arbitre", "bloque la Phase 9")
     assert pose.returncode == 0, pose.stderr
     raison, echeance = ecritures_de_jalons(depot)
@@ -501,17 +507,21 @@ def test_un_jalon_deja_devant_l_ancre_s_y_deplace_librement(depot: Depot) -> Non
 
 
 def test_reculer_l_ancre_fait_passer_les_autres_devant_et_se_refuse(depot: Depot) -> None:
-    """Les quatre reculs de la Phase 9 : c'est l'ancre qui bouge, et d'autres passent devant elle."""
+    """Les quatre reculs de la Phase 9 : l'ancre bouge, et d'autres passent devant elle."""
     depot.pose_etat(jalons=[ancre(), jalon(JALON, "", ouverts=3, numero=21, echeance="2028-02-10")])
     refus = depot.lib("milestone-echeance", ANCRE, "2028-03-01")
     assert refus.returncode == 6, refus.stderr
     assert f"fait passer « {JALON} » devant le jalon ancré « {ANCRE} » (2028-03-01)" in refus.stderr
-    assert depot.lib("milestone-echeance", ANCRE, "2028-01-25").returncode == 0, "l'avancer est libre"
+    avance = depot.lib("milestone-echeance", ANCRE, "2028-01-25")
+    assert avance.returncode == 0, "l'avancer est libre"
 
 
 def test_une_ancre_ne_vaut_que_dans_son_rail(depot: Depot) -> None:
     depot.pose_etat(jalons=[
-        jalon("Forge ancrée", "rail: outillage\nancre: oui", ouverts=1, numero=17, echeance="2028-02-01"),
+        jalon(
+            "Forge ancrée", "rail: outillage\nancre: oui", ouverts=1, numero=17,
+            echeance="2028-02-01",
+        ),
         jalon(JALON, "", ouverts=3, numero=21, echeance="2028-02-10"),
     ])
     assert depot.lib("milestone-echeance", JALON, "2028-01-20").returncode == 0
@@ -519,7 +529,10 @@ def test_une_ancre_ne_vaut_que_dans_son_rail(depot: Depot) -> None:
 
 def test_une_description_qui_cite_la_regle_n_ancre_pas(depot: Depot) -> None:
     depot.pose_etat(jalons=[
-        jalon(ANCRE, "On écrit « ancre: oui » pour ancrer.", ouverts=1, numero=27, echeance="2028-02-01"),
+        jalon(
+            ANCRE, "On écrit « ancre: oui » pour ancrer.", ouverts=1, numero=27,
+            echeance="2028-02-01",
+        ),
     ])
     assert depot.lib("milestone-ancre", ANCRE).stdout == "non\n"
     assert depot.lib("milestone-cree", "Devant", "2028-01-15").returncode == 0
@@ -549,7 +562,7 @@ def test_la_file_dit_son_compte_son_plafond_et_son_ancre(depot: Depot) -> None:
     file_ = depot.lib("milestones-chantier")
     assert file_.returncode == 0, file_.stderr
     lignes = file_.stdout.splitlines()
-    assert lignes[0].startswith("# rail produit : 5 jalon(s) en chantier, plafond 4 — un jalon neuf")
+    assert lignes[0].startswith("# rail produit : 5 jalon(s) en chantier, plafond 4 — un jalon")
     assert lignes[1].startswith(f"# ancre : {ANCRE} (2028-02-01)")
     assert lignes[2] == "# titre\techeance\touverts\ttotal\tancre"
     titres = [ligne.split("\t")[0] for ligne in lignes[3:]]
@@ -614,14 +627,15 @@ def test_le_double_rejoue_le_programme_de_la_file() -> None:
 
 
 def test_idee_et_etat_des_lieux_lisent_la_file_et_docs_10_la_dit() -> None:
-    """C2 de #1517 : les deux commandes jouent la lecture de la file, la doc décrit les deux règles."""
+    """C2 de #1517 : les deux commandes lisent la file, la doc décrit les deux règles."""
     etat_des_lieux = RACINE / ".claude" / "commands" / "etat-des-lieux.md"
     for commande in (IDEE, etat_des_lieux):
         joues = "\n".join(blocs_de_code(commande))
         assert "bash scripts/gitlab/lib.sh milestones-chantier" in joues, commande.name
         assert "plafond" in prose(commande) and "ancre" in prose(commande), commande.name
     docs = prose(DOCS_10)
-    assert "#### La file produit : quatre jalons en chantier, et rien devant l'ancre (#1517)" in docs
+    titre = "#### La file produit : quatre jalons en chantier, et rien devant l'ancre (#1517)"
+    assert titre in docs
     for verbe in ("milestones-chantier", "milestone-ancre", "issue-milestone", "--arbitre"):
         assert verbe in docs, verbe
         assert verbe in LIB.read_text(encoding="utf-8")

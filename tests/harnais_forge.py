@@ -450,13 +450,14 @@ def jalons_rest(chemin, meth, args):
         lignes = []
         programme = args[args.index("--jq") + 1] if "--jq" in args else ""
         if "due_on" in programme:
-            # La FILE (`GL_MS_FILE_JQ`, #1517) : tous les jalons ouverts, échéance comprise — elle se
-            # reconnaît à son `due_on`, que la convocation au bouclage ne lit pas. `tests/test_idee.py`
-            # garde que le programme n'a pas bougé sans ce double.
+            # La FILE (`GL_MS_FILE_JQ`, #1517) : tous les jalons ouverts, échéance comprise —
+            # elle se reconnaît à son `due_on`, que la convocation au bouclage ne lit pas.
+            # `tests/test_idee.py` garde que le programme n'a pas bougé sans ce double.
             for jalon in jalons:
                 if jalon.get("state", "open") != "open":
                     continue
-                corps = base64.b64encode(jalon.get("description", "").encode("utf-8")).decode("ascii")
+                brut = jalon.get("description", "").encode("utf-8")
+                corps = base64.b64encode(brut).decode("ascii")
                 lignes.append("\t".join([
                     jalon["title"], (jalon.get("due_on") or "-")[:10],
                     str(jalon.get("open_issues", 0)), str(jalon.get("closed_issues", 0)), corps,
