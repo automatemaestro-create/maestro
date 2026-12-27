@@ -1626,7 +1626,7 @@ if [ "$ETAT" = "peuple" ] && [ "$code" -eq 4 ]; then
   dire "  ✗ état « peuple » non servi : aucun exercice n'a laissé d'état sur ce poste."
   dire "    En laisser un est une demande, jamais un geste d'office (vrai modèle) : un exercice joué sur"
   dire "        bash scripts/controltower/start.sh --etat-neuf --no-browser"
-  dire "    puis sauvé (.venv/Scripts/python.exe -m maestro.scenarios.exercice … sauver)."
+  dire "    puis sauvé (.venv/Scripts/python.exe -m maestro.scenarios.exercise … sauver)."
   dire "    Les autres états restent montables (--etat vide) ; celui-ci va à « ce que je n'ai pas pu voir »."
 else
   dire "  ✗ la stack n'a pas démarré (code $code) — journaux sous .maestro/controltower/$PORT_API-$PORT_UI/"

@@ -22,7 +22,7 @@
 # API — rien n'est fabriqué, et un parcours dont le geste ne trouve pas sa cible dans cet
 # état garde sa ligne au manifeste et le dit. L'état se ROUVRE, il ne se rejoue pas : un
 # exercice coûte du vrai modèle (#1164). En laisser un neuf est un geste à part, demandé :
-# un exercice joué sur `start.sh --etat-neuf`, puis sauvé (`maestro.scenarios.exercice`).
+# un exercice joué sur `start.sh --etat-neuf`, puis sauvé (`maestro.scenarios.exercise`).
 #
 #   bash scripts/presentation/captures.sh --sortie <dossier> \
 #        [--sans-demarrage] [--garder] [--sans-videos]

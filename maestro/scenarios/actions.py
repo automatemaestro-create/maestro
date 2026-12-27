@@ -9,8 +9,8 @@ run it and serving a deliverable to probe its pages.
 Everything goes through **the real front door**: the Control Tower API, over HTTP, through the
 orchestrator's chat (`maestro.scenarios.api`). Nothing here chooses a path: this module
 provides actions, and whoever composes them decides the order — a side-by-side measurement
-(`maestro.scenarios.comparatif`), or the exercise a session builds for what it has just
-implemented (`maestro.scenarios.exercice`). No fixed path composes them (#1568): their
+(`maestro.scenarios.comparison`), or the exercise a session builds for what it has just
+implemented (`maestro.scenarios.exercise`). No fixed path composes them (#1568): their
 docstrings keep the reason for each, and the defects it has learned to avoid on the real stack.
 """
 
@@ -361,7 +361,7 @@ def create_in_workshop(
     `mount` (#1512) wraps this correction, and it alone: it is an action of the bench,
     which places the project where it will read it back, and not an action of the person,
     who would have accepted the proposed folder. The comparative bench suspends its count
-    of actions there (`maestro.scenarios.comparatif.ClientCompteur.montage`).
+    of actions there (`maestro.scenarios.comparison.CountingClient.mount`).
 
     `precision` is what the person answers if the chat questions them before proposing
     (`chat_proposal`).

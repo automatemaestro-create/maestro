@@ -1,6 +1,6 @@
 """What a trial on the real stack produces: one verdict per check, and what it takes to reread it.
 
-A trial is a saved exercise (`maestro.scenarios.exercice`, whose state reopens through
+A trial is a saved exercise (`maestro.scenarios.exercise`, whose state reopens through
 `start.sh --etat-banc`) or a trial of the comparative bench. Inert objects — they describe and
 serialize, they touch neither the disk nor the API. That is what lets a report's shape be judged
 without playing anything.

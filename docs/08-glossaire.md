@@ -343,6 +343,22 @@ Le code de Maestro s'écrit en anglais ([docs/55](./55-decision-le-code-s-ecrit-
 | épreuve | `check` | ce qu'un passage vérifie, avec son verdict |
 | scénario | `scenario` | un parcours de référence. À distinguer du scénario d'un jeu (`game_story`) |
 | comparatif | `comparison` | un même objectif sur Maestro et sur un agent seul |
+| côté (d'un comparatif) | `side` | Maestro, ou l'agent seul. Les valeurs enregistrées (`maestro`, `seul`) ne changent pas |
+| agent seul | `solo` | le côté où un agent reçoit l'objectif sans Maestro (`SIDE_SOLO`, `play_solo`) |
+| session (de l'agent seul) | `solo_session` | une session de l'agent seul : son jour, ce qui l'a ouverte, comment elle a fini |
+| abouti, non abouti | `completed`, `not_completed` | l'issue d'un passage du comparatif. Les valeurs enregistrées (`abouti`, `non abouti`, `empêché`) ne changent pas |
+| nuit, jour (d'un passage) | `night`, `day` | l'interruption d'un passage entre deux jours, et la durée d'un jour |
+| d'un trait | `in_one_go` | un projet que la première session a bouclé sans reprise |
+| grandeur, mesure | `quantity`, `measure` | ce qu'on compte sur les passages d'un côté, et sa médiane et son étendue |
+| dispersion | `spread` | l'étendue d'une mesure rapportée à sa médiane |
+| fin, lecture (d'une session) | `ending`, `reading` | comment une session s'arrête, et ce que la personne lit dans sa fin : terminé, une question, ou en chemin |
+| poste (de coût) | `cost_entry` | une part du coût d'un passage, lue au grand livre (`fil`, `orchestration`) |
+| oracle | `oracle` | ce qu'un exercice doit constater, écrit avant de jouer |
+| feuille (de la personne) | `person_sheet` | ce que la personne répond quand l'exercice lui pose une question |
+| consigne (d'un exercice) | `approval_policy` | ce que l'exercice fait de ce qui attend un arbitrage : approuver, refuser, attendre. Les valeurs enregistrées ne changent pas |
+| moment (de suivi) | `stop_point` | là où `suivre` s'arrête : l'issue du run, une demande ou une question |
+| relevé, faits | `readout`, `facts` | ce qu'un exercice relève dans la stack et le projet, lu et jamais reconstruit |
+| déroulé | `transcript` | ce qu'un exercice ou un rejeu a fait, dans l'ordre |
 | grille | `rubric` | la grille d'un livrable rejoué |
 | ligne (de la grille), axe | `rubric_line`, `axis` | une ligne de la grille et ce qu'elle vérifie (installation, lint… outillage). Les valeurs enregistrées (`installation`, `formatage`, `outillage`…) ne changent pas |
 | rejouer (un livrable) | `replay` | jouer la grille sur un clone propre du livrable |

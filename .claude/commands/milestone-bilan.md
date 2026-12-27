@@ -125,7 +125,7 @@ antérieur échouait sans prévenir (#1146). C'est l'étape 5c.
    ⚠ **Tu n'écris aucun pilotage de navigateur, aucun lanceur, aucune capture, aucun parcours de
    navigateur.** Cinq exécutants existent, ce sont les seuls : `ecrans-touches.sh`, `captures.sh` /
    `parcours.mjs`, le skill **`verify`**, le skill **`banc-mise-en-page`** et, pour un jalon
-   produit, l'outil d'exercice **`maestro.scenarios.exercice`** (5c), dont tu joues les verbes. Tu
+   produit, l'outil d'exercice **`maestro.scenarios.exercise`** (5c), dont tu joues les verbes. Tu
    les **appelles** ; tu n'en réécris aucun. Un exercice se **construit** — un oracle, un message,
    une feuille, écrits dans des fichiers —, il ne se programme pas.
 
@@ -191,7 +191,7 @@ antérieur échouait sans prévenir (#1146). C'est l'étape 5c.
    Rail `produit` : **tu construis les exercices à partir des critères de sortie** (étape 3), et tu
    les joues avec les verbes de l'outil d'exercice, une commande par geste —
    ```
-   .venv/Scripts/python.exe -m maestro.scenarios.exercice <verbe> [options]
+   .venv/Scripts/python.exe -m maestro.scenarios.exercise <verbe> [options]
    ```
    (`.venv/bin/python` sous Unix ; les verbes, le relevé et les codes sont en docs/10 §6.2). Il n'y a
    aucun parcours figé à rejouer : ce que le jalon promettait, ses critères le disent.

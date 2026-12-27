@@ -19,7 +19,7 @@ async def sante(ctx: Ctx) -> dict[str, Any]:
 
     L'espace dit quelles données cette API voit — celles de sa copie de
     travail, ou le jeu du banc. Un exercice le lit avant de sauver son état
-    (`maestro.scenarios.exercice sauver`) : sauver les données d'une autre stack
+    (`maestro.scenarios.exercise sauver`) : sauver les données d'une autre stack
     que celle où il a joué ferait rouvrir un état qui n'est pas le sien.
 
     Le **statut** ne dit « ok » que si le magasin répond et que l'historique

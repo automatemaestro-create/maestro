@@ -18,7 +18,7 @@ Ce module garde, sur le modèle de la relecture visuelle (#935, `test_relecture_
   sens (#746) ;
 * **l'exercice** (#1570, docs/52) — quand le diff touche ce que la vraie stack charge, la question
   le dit (`# exercice`) sans le trancher, et le constat porte une ligne `Exercice` : le verdict
-  relu dans le relevé écrit par le **vrai** `maestro.scenarios.exercice`, avec l'un de ses runs, ou
+  relu dans le relevé écrit par le **vrai** `maestro.scenarios.exercise`, avec l'un de ses runs, ou
   « non joué » avec sa raison — les tests qu'elle nomme existent, et un exercice rouge, empêché ou
   non conclu n'est jamais compté vert. Une ligne `Banc` est refusée, avec ce qui la remplace ;
 * **le signalement** (`criteres-note --aucun`) — un ticket sans critère se signale plutôt que de se
@@ -46,7 +46,7 @@ import pytest
 from balayage import fichiers_du_depot
 from harnais_forge import BASH, GIT, RACINE, Depot, ecritures, monte_depot
 
-from maestro.scenarios import comparatif, exercice
+from maestro.scenarios import comparison, exercise
 
 pytestmark = [
     pytest.mark.skipif(BASH is None, reason="bash introuvable"),
@@ -528,13 +528,13 @@ def test_un_identifiant_sans_releve_ni_rapport_ne_prouve_rien(forge: Depot) -> N
 def passage_comparatif(forge: Depot, horodatage: str, *issues: str) -> str:
     """Un passage du banc comparatif (#1512), écrit par son VRAI rapporteur, là où il l'écrit."""
     passages = tuple(
-        comparatif.Passage(cote=comparatif.COTE_SEUL, rang=rang, issue=issue, motif="—")
+        comparison.Trial(side=comparison.SIDE_SOLO, rank=rang, outcome=issue, reason="—")
         for rang, issue in enumerate(issues, 1)
     )
-    objectif = comparatif.Objectif(nom="p5", titre="p5", message="Construis-la.")
-    comparatif.ecrire(
-        comparatif.Comparatif(horodatage, objectif, passages),
-        racine=forge.racine / comparatif.RACINE_RAPPORTS,
+    objectif = comparison.Goal(name="p5", title="p5", message="Construis-la.")
+    comparison.write(
+        comparison.Comparison(horodatage, objectif, passages),
+        root=forge.racine / comparison.REPORTS_ROOT,
     )
     return horodatage
 
@@ -542,8 +542,8 @@ def passage_comparatif(forge: Depot, horodatage: str, *issues: str) -> str:
 def test_un_passage_du_banc_comparatif_prouve_s_il_a_abouti(forge: Depot) -> None:
     """Le banc comparatif ne rend ni vert ni rouge : il mesure. Un de ses passages prouve donc par
     ce qu'il a joué — au moins un passage abouti —, et un passage tout empêché ne prouve rien."""
-    joue = passage_comparatif(forge, "20261015-075738", comparatif.ABOUTI, comparatif.EMPECHE)
-    empeche = passage_comparatif(forge, "20261015-080000", comparatif.EMPECHE)
+    joue = passage_comparatif(forge, "20261015-075738", comparison.COMPLETED, comparison.IMPEDED)
+    empeche = passage_comparatif(forge, "20261015-080000", comparison.IMPEDED)
     forge.pose_etat(graphql=[regle_criteres("104", CORPS_TROIS)])
     texte = tableau(
         ("C1", "✓", f"passage comparatif {joue}, run `728afd3dae61`"),
@@ -560,7 +560,7 @@ def test_un_passage_du_banc_comparatif_prouve_s_il_a_abouti(forge: Depot) -> Non
 # =================================================================================================
 # L'exercice construit — une preuve par son relevé (#1570, docs/52)
 # =================================================================================================
-# Le relevé est écrit par le VRAI `Exercice.ecrire` de `maestro.scenarios.exercice` (#1569), là où
+# Le relevé est écrit par le VRAI `Exercise.write` de `maestro.scenarios.exercise` (#1569), là où
 # l'outil le range : si son format change, c'est cette suite qui le dit, pas une clôture en run.
 
 #: Le run que les exercices de la fixture ont lancé — celui qu'une ligne `Exercice` cite.
@@ -574,35 +574,35 @@ def releve(
     runs: Sequence[str] = (RUN_EXERCICE,),
 ) -> str:
     """Un exercice joué et conclu `verdict` — `None` : joué, que `conclure` n'a pas encore jugé."""
-    dossier = forge.racine / exercice.RACINE_EXERCICES / identifiant
+    dossier = forge.racine / exercise.EXERCISES_ROOT / identifiant
     dossier.mkdir(parents=True)
     conclusion = (
         {}
         if verdict is None
         else {"verdict": verdict, "motif": "contre l'oracle", "le": "2026-11-06T10:30:00+00:00"}
     )
-    exercice.Exercice(
-        identifiant=identifiant,
-        dossier=dossier,
-        ouvert_le="2026-11-06T10:15:00+00:00",
+    exercise.Exercise(
+        identifier=identifiant,
+        folder=dossier,
+        opened_at="2026-11-06T10:15:00+00:00",
         api="http://127.0.0.1:8063",
-        espace="essai",
-        atelier=str(dossier.parent),
+        namespace="essai",
+        workshop=str(dossier.parent),
         oracle_sha256="0" * 64,
-        titre="Le Chef de projet propose le découpage",
+        title="Le Chef de projet propose le découpage",
         runs=list(runs),
-        gestes=[{"verbe": "dire", "le": "2026-11-06T10:16:00+00:00", "duree_s": 12.0, "code": 0}],
+        actions=[{"verbe": "dire", "le": "2026-11-06T10:16:00+00:00", "duree_s": 12.0, "code": 0}],
         conclusion=conclusion,
-    ).ecrire()
+    ).write()
     return identifiant
 
 
 def test_le_releve_se_cherche_la_ou_l_outil_le_range() -> None:
-    """`GL_EXERCICES_RELEVES` et `RACINE_EXERCICES` nomment le même lieu : qu'un seul bouge, et la
+    """`GL_EXERCICES_RELEVES` et `EXERCISES_ROOT` nomment le même lieu : qu'un seul bouge, et la
     clôture chercherait les relevés là où l'outil ne les range plus, sans que rien ne rougisse."""
     ligne = re.search(r'^GL_EXERCICES_RELEVES="([^"]+)"$', LIB.read_text(encoding="utf-8"), re.M)
     assert ligne, "GL_EXERCICES_RELEVES introuvable dans lib.sh"
-    assert ligne.group(1) == exercice.RACINE_EXERCICES.as_posix()
+    assert ligne.group(1) == exercise.EXERCISES_ROOT.as_posix()
 
 
 def test_un_coche_prouve_par_un_exercice_vert_est_accepte(forge: Depot) -> None:

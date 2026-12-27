@@ -1,7 +1,7 @@
 """The layer the exercise and the comparative bench share, played **with no network nor model**.
 
-`maestro.scenarios.exercice` (a session builds the exercise of what it has just
-implemented, #1569) and `maestro.scenarios.comparatif` (a real project, delivered by
+`maestro.scenarios.exercise` (a session builds the exercise of what it has just
+implemented, #1569) and `maestro.scenarios.comparison` (a real project, delivered by
 Maestro and by a session alone, #1512) go through the same modules: the client of the
 real API (`api`), the one-sentence judge (`judge`), the workshop of their throwaway
 projects (`projects`) and the API cut (`restart`). Their suites exercise their verbs;

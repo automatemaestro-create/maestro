@@ -612,9 +612,9 @@ def test_a_p5_like_plan_is_planned_in_capabilities():
     instruction the model receives, then the measure of levels by the product
     (`maestro.plan_run`), the same as the graph's and the parallelism cap's.
     """
-    from maestro.scenarios.comparatif import charger_objectif
+    from maestro.scenarios.comparison import load_goal
 
-    p5 = charger_objectif("p5")
+    p5 = load_goal("p5")
     provider = FakeProvider(_p5_plan_in_capabilities_json())
     orchestrator = Orchestrator(provider, model="claude-opus-4-8")
 

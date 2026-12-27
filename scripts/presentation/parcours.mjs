@@ -52,7 +52,7 @@
  * n'est pas qu'une convention — `captures.mjs` refuse toute requête d'écriture
  * vers l'API pendant le tournage, et la ligne du clip nomme ce qu'il a tenté.
  * Ce qui se démontre en agissant se démontre par un exercice construit
- * (`python -m maestro.scenarios.exercice`), dont c'est le métier, pas par un film.
+ * (`python -m maestro.scenarios.exercise`), dont c'est le métier, pas par un film.
  *
  * ⚠ **Jamais de délai fixe pour attendre un état.** L'API rejoue son journal au
  * démarrage et l'écran se peuple quand il se peuple : ce qui doit être là

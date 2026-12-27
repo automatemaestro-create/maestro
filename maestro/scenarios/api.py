@@ -1,7 +1,7 @@
 """The real entry point of trials: the Control Tower API, over HTTP (#1148).
 
-A trial — an exercise (`maestro.scenarios.exercice`) or the comparative bench
-(`maestro.scenarios.comparatif`) — **does not import** the application. It talks
+A trial — an exercise (`maestro.scenarios.exercise`) or the comparative bench
+(`maestro.scenarios.comparison`) — **does not import** the application. It talks
 to the running API, through the exact calls the screen sends —
 `POST /api/chat/orchestrateur/messages`, the approval, the run polling. What a
 user does goes through the network, the chat and the real provider; a

@@ -2841,11 +2841,11 @@ GL_CRITERES_ANCRE="${GL_CRITERES_ANCRE:-Critères confrontés au diff}"
 # d'une question tue est un défaut vu au bilan du jalon ; celui d'une question posée, une ligne.
 # Les préfixes sont gardés par `tests/test_criteres_cloture.py`, qui vérifie qu'ils existent.
 GL_EXERCICE_CHEMINS="maestro/ core/ packages/shared/"
-# Où un exercice laisse son relevé, relatif à la racine d'où l'on joue — `RACINE_EXERCICES` de
-# `maestro/scenarios/exercice.py`. Son état (`exercice.json`) porte son verdict et ses runs.
+# Où un exercice laisse son relevé, relatif à la racine d'où l'on joue — `EXERCISES_ROOT` de
+# `maestro/scenarios/exercise.py`. Son état (`exercice.json`) porte son verdict et ses runs.
 GL_EXERCICES_RELEVES=".maestro/exercices"
-# Où le banc comparatif laisse ses rapports (#1512) — `RACINE_RAPPORTS` de
-# `maestro/scenarios/comparatif.py`. Un horodatage qu'aucun exercice ne porte se cherche là : un passage comparatif prouve s'il porte au moins un passage abouti
+# Où le banc comparatif laisse ses rapports (#1512) — `REPORTS_ROOT` de
+# `maestro/scenarios/comparison.py`. Un horodatage qu'aucun exercice ne porte se cherche là : un passage comparatif prouve s'il porte au moins un passage abouti
 # (`"issue": "abouti"`, que le banc range lui-même). Il ne rend ni vert ni rouge : il mesure.
 GL_COMPARATIF_RAPPORTS=".maestro/comparatif"
 
@@ -3034,7 +3034,7 @@ gl_criteres_chemins_du_diff() {
 # Un nom compte s'il est BORNÉ — ni lettre, ni chiffre, ni `_`/`-` de part et d'autre : sans quoi
 # `test_verbe` serait « nommé » par `test_verbe_rend`, et un passage par un horodatage plus long.
 # Un horodatage cité se cherche d'abord parmi les EXERCICES : leur `exercice.json`, tel que
-# `maestro/scenarios/exercice.py` l'écrit (indenté de deux espaces, une clé par ligne), porte le
+# `maestro/scenarios/exercise.py` l'écrit (indenté de deux espaces, une clé par ligne), porte le
 # verdict rendu par `conclure` et les `run_id` joués. Un exercice prouve s'il est conclu `vert` ;
 # rouge, empêché ou non conclu, il n'est jamais compté vert. À défaut d'exercice, l'horodatage se lit
 # au banc comparatif, dont un passage prouve s'il porte au moins un passage abouti.

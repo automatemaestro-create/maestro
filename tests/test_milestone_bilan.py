@@ -66,7 +66,7 @@ from harnais_forge import (
     monte_depot,
 )
 
-from maestro.scenarios import bench_state, exercice
+from maestro.scenarios import bench_state, exercise
 
 pytestmark = [
     pytest.mark.skipif(BASH is None, reason="bash introuvable"),
@@ -671,7 +671,7 @@ def test_le_bilan_ne_commite_pas_son_rapport() -> None:
 # injouable passe pour un vert, et qu'un oracle s'écrive après avoir vu le produit.
 
 #: Le module que le bilan fait jouer, lu sur l'outil : recopié, il survivrait à un renommage.
-MODULE_EXERCICE = exercice.__name__
+MODULE_EXERCICE = exercise.__name__
 
 #: Les champs du relevé que l'étape 5c fait lire dans `exercice.json`.
 CHAMPS_LUS = ("conclusion", "runs")
@@ -733,16 +733,16 @@ def test_les_verbes_que_l_etape_5c_nomme_sont_ceux_de_l_outil() -> None:
         if f"`{verbe}`" not in section and f"`{verbe} " not in section
     ]
     assert not absents, f"verbe(s) que l'étape 5c ne nomme plus : {absents}"
-    inconnus = sorted(nommes - set(exercice.VERBES))
+    inconnus = sorted(nommes - set(exercise.VERBS))
     assert not inconnus, f"verbe(s) que l'outil ne connaît pas : {inconnus}"
     # Contre-exemple : un verbe inventé est bien vu comme inconnu.
-    assert "rejouer" not in exercice.VERBES
+    assert "rejouer" not in exercise.VERBS
 
     assert "`ouvrir --oracle <fichier>`" in section and "`ouvrir --personne`" in section
-    sans_oracle = exercice.main(["ouvrir"], sortie=io.StringIO(), erreur=io.StringIO())
-    assert sans_oracle == exercice.CODE_USAGE, "l'outil ouvre un exercice sans oracle"
+    sans_oracle = exercise.main(["ouvrir"], out=io.StringIO(), err=io.StringIO())
+    assert sans_oracle == exercise.CODE_USAGE, "l'outil ouvre un exercice sans oracle"
 
-    verdicts = "|".join(exercice.VERDICTS)
+    verdicts = "|".join(exercise.VERDICTS)
     assert f"`conclure {verdicts} <motif>`" in section, "les verdicts nommés sont ceux de l'outil"
 
 
@@ -753,11 +753,11 @@ def test_les_codes_que_le_prompt_departage_sont_ceux_de_l_outil() -> None:
     n'était pas allumé », et c'est le seul rejeu permis.
     """
     section = etape_5c()
-    assert f"un verbe qui rend `{exercice.CODE_API_MUETTE}` (l'API ne répond pas)" in section
-    assert f"refuse (`{exercice.CODE_REFUS}`) un oracle retouché" in section
-    assert f"un `{exercice.CODE_EN_VOL}` dit que le run est encore en vol" in section
-    assert f"un geste qui n'a **rien** joué (`{exercice.CODE_API_MUETTE}`)" in section
-    codes = {exercice.CODE_API_MUETTE, exercice.CODE_REFUS, exercice.CODE_EN_VOL}
+    assert f"un verbe qui rend `{exercise.CODE_API_SILENT}` (l'API ne répond pas)" in section
+    assert f"refuse (`{exercise.CODE_REFUSED}`) un oracle retouché" in section
+    assert f"un `{exercise.CODE_IN_FLIGHT}` dit que le run est encore en vol" in section
+    assert f"un geste qui n'a **rien** joué (`{exercise.CODE_API_SILENT}`)" in section
+    codes = {exercise.CODE_API_SILENT, exercise.CODE_REFUSED, exercise.CODE_IN_FLIGHT}
     assert len(codes) == 3
 
 
@@ -767,30 +767,30 @@ def test_le_bilan_relit_le_releve_que_l_outil_ecrit(tmp_path: Path) -> None:
     Le relevé porte un exercice rouge : si `conclusion` cessait de porter son verdict et son motif,
     le bilan lirait un rouge pour un vert — ou l'inverse.
     """
-    dossier = tmp_path / exercice.RACINE_EXERCICES / "20261106-120000"
+    dossier = tmp_path / exercise.EXERCISES_ROOT / "20261106-120000"
     dossier.mkdir(parents=True)
-    exercice.Exercice(
-        identifiant="20261106-120000",
-        dossier=dossier,
-        ouvert_le="2026-11-06T12:00:00+00:00",
+    exercise.Exercise(
+        identifier="20261106-120000",
+        folder=dossier,
+        opened_at="2026-11-06T12:00:00+00:00",
         api="http://127.0.0.1:8000",
-        espace="commun.banc",
-        atelier=str(tmp_path / "atelier"),
+        namespace="commun.banc",
+        workshop=str(tmp_path / "atelier"),
         oracle_sha256="0" * 64,
         runs=["r-1"],
         conclusion={"verdict": "rouge", "motif": "le projet est vide", "le": "2026-11-06"},
-    ).ecrire()
-    relu = json.loads((dossier / exercice.FICHIER_ETAT).read_text(encoding="utf-8"))
+    ).write()
+    relu = json.loads((dossier / exercise.STATE_FILE).read_text(encoding="utf-8"))
 
     manquants = [champ for champ in (*CHAMPS_LUS, "oracle_sha256") if champ not in relu]
     assert not manquants, f"champ(s) lu(s) par le bilan absent(s) du relevé : {manquants}"
-    assert relu["conclusion"]["verdict"] in exercice.VERDICTS
+    assert relu["conclusion"]["verdict"] in exercise.VERDICTS
     assert set(relu["conclusion"]) >= {"verdict", "motif"}
-    assert exercice.Exercice.lire(dossier) is not None, "le relevé écrit se relit"
+    assert exercise.Exercise.read(dossier) is not None, "le relevé écrit se relit"
 
     section = etape_5c()
-    assert f"`{exercice.FICHIER_ETAT}`" in section
-    assert f"`{exercice.RACINE_EXERCICES.as_posix()}/<id>/`" in section
+    assert f"`{exercise.STATE_FILE}`" in section
+    assert f"`{exercise.EXERCISES_ROOT.as_posix()}/<id>/`" in section
     absents = [champ for champ in (*CHAMPS_LUS, "verdict", "motif") if f"`{champ}`" not in section]
     assert not absents, f"champ(s) que l'étape 5c ne nomme plus : {absents}"
     assert "jamais un Markdown" in section, "le relevé décide, jamais un texte jugé par un motif"
@@ -827,7 +827,7 @@ def test_l_oracle_s_ecrit_avant_de_jouer_dans_le_rapport() -> None:
     texte = prose(BILAN)
     assert "tu le **complètes**, et tu n'y retouches aucun oracle" in texte
     assert "**oracle** tel qu'écrit avant de jouer et l'empreinte que son relevé en garde" in texte
-    champs = {champ.name for champ in dataclasses.fields(exercice.Exercice)}
+    champs = {champ.name for champ in dataclasses.fields(exercise.Exercise)}
     assert "oracle_sha256" in champs and "`oracle_sha256`" in texte
 
 
@@ -879,7 +879,7 @@ def test_les_captures_rouvrent_l_etat_du_dernier_exercice_sauve() -> None:
     (le même geste), et le banc qu'il faut arrêter avant les captures est arrêté par le geste que
     `etat` nomme dans son refus.
     """
-    assert exercice.GESTE_ROUVRIR == bench_state.REOPEN_ACTION, (
+    assert exercise.REOPEN_ACTION == bench_state.REOPEN_ACTION, (
         "l'outil ne sauve plus ce que 5a rouvre"
     )
     texte = prose(BILAN)
@@ -889,8 +889,8 @@ def test_les_captures_rouvrent_l_etat_du_dernier_exercice_sauve() -> None:
         "le geste qui libère le banc avant les captures"
     )
     section = etape_5c()
-    assert f"`{exercice.GESTE_STACK}`" in section, "la stack que l'outil exige pour jouer"
-    assert "--no-browser" in exercice.GESTE_STACK, "fermer la fenêtre couperait la stack"
+    assert f"`{exercise.STACK_ACTION}`" in section, "la stack que l'outil exige pour jouer"
+    assert "--no-browser" in exercise.STACK_ACTION, "fermer la fenêtre couperait la stack"
     assert "rejoue le geste **une** fois" in section
 
 
@@ -902,7 +902,7 @@ def test_les_releves_des_exercices_sont_joints_au_bilan() -> None:
     assert "**Exercices** — pour un jalon produit" in texte
     assert "**Annexe — relevés des exercices**" in texte
     assert "**recopiés tels quels**" in texte
-    assert f"le `{exercice.FICHIER_VERDICT}` et le `{exercice.FICHIER_FAITS_LISIBLES}`" in texte
+    assert f"le `{exercise.VERDICT_FILE}` et le `{exercise.READABLE_FACTS_FILE}`" in texte
 
 
 # =================================================================================================
