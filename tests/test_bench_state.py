@@ -1,6 +1,6 @@
 """The state an exercise left reopens on a real stack (#1164, #1572).
 
-The criterion: the state an exercise saved (`maestro.scenarios.exercice sauver`)
+The criterion: the state an exercise saved (`maestro.scenarios.exercise sauver`)
 **reopens** on a real stack, **through the real API**, **without replaying anything**,
 **its age is told**, and a copy reopens **its own** before the workstation's. This file
 proves it in five steps, without a model or the network:

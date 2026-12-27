@@ -390,7 +390,7 @@ def test_rejouer_n_existe_plus_et_nomme_l_exercice(options: tuple[str, ...]) -> 
     assert acheve.returncode == 2, acheve.stdout + acheve.stderr
     assert "le banc figé a quitté le dépôt" in acheve.stderr
     assert "bash scripts/controltower/start.sh --etat-neuf --no-browser" in acheve.stderr
-    assert "-m maestro.scenarios.exercice ouvrir" in acheve.stderr
+    assert "-m maestro.scenarios.exercise ouvrir" in acheve.stderr
     assert "famille:" not in acheve.stdout, "refusé avant le diagnostic, donc avant tout le reste"
 
 

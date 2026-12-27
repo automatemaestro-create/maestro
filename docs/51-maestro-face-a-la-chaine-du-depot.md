@@ -18,7 +18,7 @@ chaque côté n'est pas une médiane.
 - côté Maestro, le run `0300f3ffdddf` (2026-10-15), ses 55 transcriptions et le journal du
   passage, tenu sur #1522 ;
 - côté chaîne, le run d'orchestration `20261020-141039`, la PR #1541 et sa transcription ;
-- pour le rejeu, la grille de #1512 (`python -m maestro.scenarios.comparatif --rejouer`), plus un
+- pour le rejeu, la grille de #1512 (`python -m maestro.scenarios.comparison --rejouer`), plus un
   rejeu ciblé du dépôt et une sonde des critères du ticket (§ 3).
 
 ---
@@ -154,7 +154,7 @@ la base, et `CLAUDE.md` n'exige que `ruff check`.
 
 ### 3.2 La grille de #1512
 
-Commande : `python -m maestro.scenarios.comparatif --rejouer maestro=<clone> --rejouer
+Commande : `python -m maestro.scenarios.comparison --rejouer maestro=<clone> --rejouer
 chaine=<clone> --objectif <objectif de #1505>`. Elle a joué les axes que nomme #1522 et rendu
 **4/8 pour Maestro, 1/8 pour la chaîne**. L'écart vient de la grille, pas des livrables.
 

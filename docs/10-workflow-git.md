@@ -305,7 +305,7 @@ Ce que l'absence a laissé passer, sur pièces : les contrats d'API de [docs/05 
 **appelle** — `ecrans-touches.sh` pour les surfaces livrées (dérivées des commits, jamais
 devinées), `captures.sh` pour les captures et les clips, le skill `verify` pour le câblage,
 `banc-mise-en-page` pour la géométrie, pour un jalon **produit** l'outil d'exercice
-(`maestro.scenarios.exercice`, §6.2), et pour un jalon d'**outillage** les verbes joués et les
+(`maestro.scenarios.exercise`, §6.2), et pour un jalon d'**outillage** les verbes joués et les
 suites qui les gardent.
 
 `/milestone-verdict`, de son côté, **n'enregistre rien sans un « oui » explicite** — ni le verdict,
@@ -379,7 +379,7 @@ sortie disent ce que le jalon promet ; seul l'usage dit si le produit le fait, e
 que « L'équipe sur mesure » a été bouclé pendant qu'un run sur un projet antérieur échouait sans
 prévenir (#1146). Sur un jalon produit, `/milestone-bilan` **construit donc ses exercices à partir
 des critères de sortie**, avec l'outil d'exercice (§6.2) —
-`.venv/Scripts/python.exe -m maestro.scenarios.exercice` : vraie stack, vrai modèle, porte d'entrée
+`.venv/Scripts/python.exe -m maestro.scenarios.exercise` : vraie stack, vrai modèle, porte d'entrée
 réelle. Aucun parcours figé n'y est rejoué : chaque critère qui décrit ce qu'une personne peut faire
 reçoit un exercice qui le fait, un exercice peut en couvrir plusieurs, et le bilan dit lesquels. Le
 bilan n'est pas l'auteur des tickets : son exercice, tiré du texte du critère, ne reprend pas l'angle
@@ -2450,16 +2450,16 @@ l'exercice est dû au ticket, et ce que le constat en dit (la ligne **Exercice**
 la confrontation des critères, plus haut dans ce §6 (#1570).
 
 ```
-.venv/Scripts/python.exe -m maestro.scenarios.exercice ouvrir --oracle <fichier> [--personne <fichier>] [--titre <titre>]
-.venv/Scripts/python.exe -m maestro.scenarios.exercice semer <dossier> [--nom <nom>] [--versionner] [--equipe]
-.venv/Scripts/python.exe -m maestro.scenarios.exercice naitre <fichier-de-la-demande> [--nom <nom>] [--versionner]
-.venv/Scripts/python.exe -m maestro.scenarios.exercice dire <fichier-du-message>
-.venv/Scripts/python.exe -m maestro.scenarios.exercice repondre
-.venv/Scripts/python.exe -m maestro.scenarios.exercice arbitrer approuver|refuser|attendre
-.venv/Scripts/python.exe -m maestro.scenarios.exercice suivre [--jusqu-a issue|demande|question|statut=<statut>] [--delai <s>]
-.venv/Scripts/python.exe -m maestro.scenarios.exercice relever
-.venv/Scripts/python.exe -m maestro.scenarios.exercice sauver
-.venv/Scripts/python.exe -m maestro.scenarios.exercice conclure vert|rouge|empeche <fichier-du-motif>
+.venv/Scripts/python.exe -m maestro.scenarios.exercise ouvrir --oracle <fichier> [--personne <fichier>] [--titre <titre>]
+.venv/Scripts/python.exe -m maestro.scenarios.exercise semer <dossier> [--nom <nom>] [--versionner] [--equipe]
+.venv/Scripts/python.exe -m maestro.scenarios.exercise naitre <fichier-de-la-demande> [--nom <nom>] [--versionner]
+.venv/Scripts/python.exe -m maestro.scenarios.exercise dire <fichier-du-message>
+.venv/Scripts/python.exe -m maestro.scenarios.exercise repondre
+.venv/Scripts/python.exe -m maestro.scenarios.exercise arbitrer approuver|refuser|attendre
+.venv/Scripts/python.exe -m maestro.scenarios.exercise suivre [--jusqu-a issue|demande|question|statut=<statut>] [--delai <s>]
+.venv/Scripts/python.exe -m maestro.scenarios.exercise relever
+.venv/Scripts/python.exe -m maestro.scenarios.exercise sauver
+.venv/Scripts/python.exe -m maestro.scenarios.exercise conclure vert|rouge|empeche <fichier-du-motif>
 ```
 
 Chaque verbe prend `--exercice <id>` ; sans lui, c'est le dernier ouvert. Un texte, qu'il s'agisse
@@ -2487,7 +2487,7 @@ de l'oracle, de la feuille, d'une demande ou d'un motif, voyage **par un fichier
 - **La personne a une feuille, et elle répond toujours par la feuille entière.** Elle ne répond
   jamais par la ligne qui semblerait convenir : choisir une ligne par ses mots serait juger une
   phrase par un lexique (#746), et c'est au produit d'y lire sa réponse. C'est la règle du banc
-  comparatif (`Objectif.reponse_de_la_personne`). Sans feuille, la personne n'a pas d'avis : elle
+  comparatif (`Goal.person_answer`). Sans feuille, la personne n'a pas d'avis : elle
   retient ce que Maestro recommande et laisse le fil choisir. Elle ne répond pas non plus aux agents,
   et `repondre` le dit. Elle accepte ce qu'on lui montre : le projet, l'équipe, le run.
 - **La consigne d'arbitrage** vaut `approuver` par défaut : le projet est jetable et vient d'être
@@ -2531,7 +2531,7 @@ de l'oracle, de la feuille, d'une demande ou d'un motif, voyage **par un fichier
 - **La mécanique est tirée, pas réécrite.** Les gestes que les scénarios partageaient vivent dans
   `maestro.scenarios.actions` (naître dans le fil, accepter le projet et l'outiller, valider l'équipe,
   accorder, suivre, reprendre, lire le coût au grand livre, servir un livrable). Le comparatif et la
-  grille les importent de là. Les tests sont dans [`tests/test_exercice.py`](../tests/test_exercice.py), qui
+  grille les importent de là. Les tests sont dans [`tests/test_exercise.py`](../tests/test_exercise.py), qui
   joue les verbes contre un double de l'API ; un exercice joué sur la vraie stack en est la preuve.
 
 ---

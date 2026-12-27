@@ -476,7 +476,7 @@ _HORS_INTERFACE = {
     # Le banc comparatif (#1512) est joué dans un terminal, et son refus nomme la commande
     # qui allume la stack. Taire `scripts/controltower/start.sh` laisserait « l'API ne
     # répond pas » sans suite, sur le seul écart que le banc ne peut pas réparer lui-même.
-    "maestro/scenarios/comparatif.py": "le banc comparatif, joué en terminal",
+    "maestro/scenarios/comparison.py": "le banc comparatif, joué en terminal",
     # Le préflight et les gestes de l'état du banc (#1164) : joués par `start.sh`, dont
     # ils remontent la sortie au terminal. Un refus (« rien à rouvrir », « quelque chose
     # vit sur le banc ») n'a de suite que s'il nomme le geste qui débloque.
@@ -484,7 +484,7 @@ _HORS_INTERFACE = {
     # Les verbes de l'exercice construit (#1569) : joués geste par geste par une session de
     # développement, en terminal. « Aucune API » ou « état sauvé » n'ont de suite que s'ils
     # nomment le lanceur qui sert la stack du banc, ou celui qui rouvre l'état.
-    "maestro/scenarios/exercice.py": "l'exercice construit, joué geste par geste en terminal",
+    "maestro/scenarios/exercise.py": "l'exercice construit, joué geste par geste en terminal",
 }
 
 #: Le champ du registre MCP qui porte, pour une poignée d'entrées, un pointeur relatif

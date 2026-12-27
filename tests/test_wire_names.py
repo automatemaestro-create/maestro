@@ -1327,3 +1327,228 @@ def test_the_bench_actions_keep_their_folder_encoding_and_ledger_entries() -> No
     assert actions.COMMAND_ENCODING == ("PYTHONIOENCODING", "utf-8")
     assert actions.NO_TERMINAL == "CI=1"
     assert actions.LEDGER_ENTRIES == ("orchestration", "fil")
+
+
+def test_an_exercise_state_keeps_its_folder_files_keys_and_order(tmp_path: Path) -> None:
+    """`exercice.json` is read by `lib.sh` (one key per line) and by `/milestone-bilan`.
+
+    Its keys once came from the field names: the fields are English now, the keys are
+    written out, in the same order, and a state written with them reads back.
+    """
+    from maestro.scenarios import exercise
+
+    assert exercise.EXERCISES_ROOT == Path(".maestro") / "exercices"
+    assert (
+        exercise.STATE_FILE,
+        exercise.ORACLE_FILE,
+        exercise.PERSON_SHEET_FILE,
+        exercise.PROMPT_FILE,
+        exercise.TRANSCRIPT_FILE,
+        exercise.FACTS_FILE,
+        exercise.READABLE_FACTS_FILE,
+        exercise.VERDICT_FILE,
+    ) == (
+        "exercice.json",
+        "oracle.md",
+        "personne.md",
+        "prompt.md",
+        "deroule.md",
+        "faits.json",
+        "faits.md",
+        "verdict.md",
+    )
+    folder = tmp_path / "20261227-100000"
+    folder.mkdir()
+    exercise.Exercise(
+        identifier="20261227-100000",
+        folder=folder,
+        opened_at="2026-12-27T10:00:00+00:00",
+        api="http://127.0.0.1:8000",
+        namespace="commun.banc",
+        workshop=str(tmp_path),
+        oracle_sha256="0" * 64,
+        runs=["r-1"],
+        conclusion={"verdict": "vert", "motif": "tenu", "le": "2026-12-27"},
+    ).write()
+    written = (folder / "exercice.json").read_text(encoding="utf-8")
+    assert list(json.loads(written)) == [
+        "version",
+        "identifiant",
+        "ouvert_le",
+        "api",
+        "espace",
+        "atelier",
+        "oracle_sha256",
+        "titre",
+        "conversation",
+        "projet_id",
+        "racine",
+        "runs",
+        "consigne",
+        "gestes",
+        "conclusion",
+    ]
+    assert '\n  "identifiant": "20261227-100000",\n' in written, "two spaces, one key per line"
+    read = exercise.Exercise.read(folder)
+    assert read is not None
+    assert (read.identifier, read.opened_at, read.namespace, read.approval_policy) == (
+        "20261227-100000",
+        "2026-12-27T10:00:00+00:00",
+        "commun.banc",
+        "approuver",
+    )
+
+
+def test_an_exercise_keeps_its_verbs_policies_stop_points_and_verdicts() -> None:
+    """The verbs and their values are typed by a session and cited by `.claude/` prompts."""
+    from maestro.scenarios import exercise
+
+    assert list(exercise.VERBS) == [
+        "semer",
+        "naitre",
+        "dire",
+        "repondre",
+        "arbitrer",
+        "suivre",
+        "relever",
+        "sauver",
+        "conclure",
+    ]
+    assert exercise.APPROVAL_POLICIES == {"approuver": True, "refuser": False, "attendre": None}
+    assert exercise.DEFAULT_APPROVAL_POLICY == "approuver"
+    assert (exercise.STOP_AT_OUTCOME, exercise.STOP_AT_REQUEST, exercise.STOP_AT_QUESTION) == (
+        "issue",
+        "demande",
+        "question",
+    )
+    assert exercise.VERDICTS == ("vert", "rouge", "empeche")
+
+
+def test_a_comparison_report_keeps_its_json_keys() -> None:
+    """`rapport.json` is read by `lib.sh` (`"issue": "abouti"`) and compared across trials."""
+    from maestro.scenarios import comparison
+
+    assert comparison.REPORTS_ROOT == Path(".maestro") / "comparatif"
+    assert (comparison.JSON_FILE, comparison.MARKDOWN_FILE) == ("rapport.json", "rapport.md")
+    trial = comparison.Trial(
+        side=comparison.SIDE_SOLO, rank=1, outcome=comparison.COMPLETED, reason="—"
+    )
+    assert list(trial.to_dict()) == [
+        "cote",
+        "rang",
+        "issue",
+        "motif",
+        "duree_s",
+        "cout_usd",
+        "cout_source",
+        "unpriced_tokens",
+        "cout_postes",
+        "gestes",
+        "detail_gestes",
+        "livrable",
+        "run_id",
+        "projet_id",
+        "modele",
+        "nuit",
+        "nuit_s",
+        "tours",
+        "d_un_trait",
+        "grille",
+        "couverture",
+        "etapes",
+    ]
+    session = comparison.SoloSession(
+        1,
+        comparison.ACTION_MESSAGE,
+        comparison.ENDING_RETURNED,
+        comparison.READING_DONE,
+        duration_s=1.0,
+    )
+    assert list(session.to_dict()) == ["jour", "geste", "fin", "lecture", "duree_s"]
+    assert list(comparison.Measure((1.0, 2.0)).to_dict()) == [
+        "n",
+        "mediane",
+        "min",
+        "max",
+        "dispersion",
+        "valeurs",
+    ]
+    goal = comparison.Goal(name="p5", title="p5", message="Construis-la.")
+    report = comparison.Comparison("20261227-100000", goal, (trial,)).to_dict()
+    assert list(report) == ["horodatage", "objectif", "rejeu", "cotes", "rapports", "passages"]
+    assert list(report["objectif"]) == [
+        "nom",
+        "titre",
+        "message",
+        "choix",
+        "axes",
+        "criteres",
+        "reponses",
+        "jour_s",
+    ]
+    assert list(report["cotes"]["seul"]) == [
+        "passages",
+        "comptes",
+        "aboutis",
+        "mesures",
+        "grille",
+        "criteres",
+    ]
+
+
+def test_a_comparison_keeps_its_sides_outcomes_actions_endings_and_quantities() -> None:
+    """These values are recorded in the report and read back by whoever compares trials."""
+    from maestro.scenarios import comparison
+
+    assert (comparison.SIDE_MAESTRO, comparison.SIDE_SOLO) == ("maestro", "seul")
+    assert (comparison.COMPLETED, comparison.NOT_COMPLETED, comparison.IMPEDED) == (
+        "abouti",
+        "non abouti",
+        "empêché",
+    )
+    assert (
+        comparison.ACTION_MESSAGE,
+        comparison.ACTION_PROJECT,
+        comparison.ACTION_QUESTION,
+        comparison.ACTION_ITEM,
+        comparison.ACTION_TEAM,
+        comparison.ACTION_RUN,
+        comparison.ACTION_APPROVAL,
+        comparison.ACTION_VERSIONING,
+        comparison.ACTION_SPENDING_CAP,
+        comparison.ACTION_ANSWER,
+        comparison.ACTION_NUDGE,
+        comparison.ACTION_RESUME,
+    ) == (
+        "message",
+        "accord du projet",
+        "réponse d'outillage",
+        "pièce d'outillage",
+        "équipe validée",
+        "accord du run",
+        "arbitrage",
+        "versionnement",
+        "geste au plafond",
+        "réponse à une question",
+        "relance",
+        "reprise",
+    )
+    assert (
+        comparison.ENDING_RETURNED,
+        comparison.ENDING_NIGHT,
+        comparison.ENDING_TIMEOUT,
+        comparison.ENDING_FAILURE,
+    ) == ("rendue", "coupée par la nuit", "coupée au délai", "échouée")
+    assert (
+        comparison.READING_DONE,
+        comparison.READING_QUESTION,
+        comparison.READING_UNDER_WAY,
+    ) == ("terminé", "question", "en chemin")
+    assert (
+        comparison.QUANTITY_DURATION,
+        comparison.QUANTITY_COST,
+        comparison.QUANTITY_ACTIONS,
+        comparison.QUANTITY_LINES_MET,
+        comparison.QUANTITY_CRITERIA_MET,
+    ) == ("duree_s", "cout_usd", "gestes", "lignes_tenues", "criteres_tenus")
+    assert comparison.GOALS_FOLDER.name == "objectifs"

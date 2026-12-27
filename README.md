@@ -37,7 +37,7 @@ La documentation complète se trouve dans le dossier [`docs/`](./docs). Ordre de
 | 08 | [Glossaire](./docs/08-glossaire.md) | Le vocabulaire du projet |
 | 09 | [Exemple concret & coûts](./docs/09-exemple-chiffre.md) | Un projet déroulé : nombre d'agents, durée, budget (abonnement 20 $ vs API) |
 | 10 | [Workflow Git & tickets](./docs/10-workflow-git.md) | Convention de branches/commits, cycle de vie d'un ticket, commandes `/ticket-start`, `/ticket-finish`, `/branch-cleanup` |
-| 11 | [Démo de bout en bout du POC](./docs/11-demo-poc.md) | Archive de la Phase 0 : le parcours objectif → tâches → agents → fichiers, et la validation du critère de sortie. La commande `maestro-demo` a quitté le produit (#1168) ; le produit se vérifie aujourd'hui sur le réel par l'exercice construit (`python -m maestro.scenarios.exercice`, #1569) |
+| 11 | [Démo de bout en bout du POC](./docs/11-demo-poc.md) | Archive de la Phase 0 : le parcours objectif → tâches → agents → fichiers, et la validation du critère de sortie. La commande `maestro-demo` a quitté le produit (#1168) ; le produit se vérifie aujourd'hui sur le réel par l'exercice construit (`python -m maestro.scenarios.exercise`, #1569) |
 | 12 | [Démo de bout en bout du MVP](./docs/12-demo-mvp.md) | Rejouer la démo supervisée (Control Tower, validation humaine, coûts), la vérification des 7 critères du MVP et le verdict go/no-go de fin de Phase 1 |
 | 13 | [Démo V1 : un projet réel de bout en bout](./docs/13-demo-v1.md) | Le projet « Dépensio » mené par l'équipe complète (validation UI, chat, capacité, analytics), le rapport de coûts des 6 runs et le verdict go/no-go de fin de Phase 2 |
 | 23 | [Démo V2 : fiabilité et durabilité](./docs/23-demo-v2.md) | « Dépensio » rejoué en 6/6 avec relance automatique, une reprise de run durable chiffrée (0 $ de re-paiement de l'amont) et le verdict go/no-go de fin de Phase 3 (LangGraph vs Agent SDK) |
@@ -278,9 +278,9 @@ qu'il faut semer autour, et un **oracle écrit avant de jouer**. Sur une stack n
 (`bash scripts/controltower/start.sh --etat-neuf --no-browser`) :
 
 ```bash
-.venv/Scripts/python.exe -m maestro.scenarios.exercice ouvrir --oracle <fichier>
-.venv/Scripts/python.exe -m maestro.scenarios.exercice suivre
-.venv/Scripts/python.exe -m maestro.scenarios.exercice conclure vert|rouge|empeche <fichier-du-motif>
+.venv/Scripts/python.exe -m maestro.scenarios.exercise ouvrir --oracle <fichier>
+.venv/Scripts/python.exe -m maestro.scenarios.exercise suivre
+.venv/Scripts/python.exe -m maestro.scenarios.exercise conclure vert|rouge|empeche <fichier-du-motif>
 ```
 
 Le relevé vit dans `.maestro/exercices/<id>/` ; `sauver` laisse l'état que

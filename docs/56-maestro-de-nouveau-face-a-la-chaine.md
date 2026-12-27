@@ -74,7 +74,7 @@ Le choix, et les tickets écartés, sont consignés sur #1587.
 - **le clone** : `~/Maestro/maestro-1592`, la poussée vers `origin` désactivée ;
 - **la stack** : celle du worktree de #1587, sur les ports 8087/3087 et son propre espace Redis ;
 - **le fil** : la session y joue la personne avec `maestro.scenarios.actions`, sous le compteur du
-  banc (`ClientCompteur`). Elle importe le dossier, puis confie #1592 recopié tel quel. Elle accepte
+  banc (`CountingClient`). Elle importe le dossier, puis confie #1592 recopié tel quel. Elle accepte
   ce que Maestro recommande et ne corrige pas l'outillage.
 
 **La chaîne**, le même jour de 13 h 34 à 13 h 53, à la même base. Le CLI `claude` du poste était
@@ -156,7 +156,7 @@ pipeline et de merge. Le cache relu domine le coût, puisque chaque appel relit 
 La commande est la suivante :
 
 ```bash
-python -m maestro.scenarios.comparatif --rejouer maestro=~/Maestro/maestro-1592 \
+python -m maestro.scenarios.comparison --rejouer maestro=~/Maestro/maestro-1592 \
   --rejouer chaine=<clone à c48ca249> --base maestro=005bd960 --base chaine=005bd960 \
   --objectif objectif-1592.toml
 ```

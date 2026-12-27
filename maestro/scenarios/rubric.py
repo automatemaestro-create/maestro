@@ -1,6 +1,6 @@
 """A deliverable replayed on a **clean clone**, by the rubric of the p5 review (#1512).
 
-    .venv/Scripts/python.exe -m maestro.scenarios.comparatif --rejouer seul=<dépôt>
+    .venv/Scripts/python.exe -m maestro.scenarios.comparison --rejouer seul=<dépôt>
 
 The review of « Le run livre un vrai projet » (2026-10-14, § 3.1) compared Maestro's
 deliverable with that of a lone session by replaying each one, script by script, on a
@@ -8,7 +8,7 @@ fresh clone. That replay saw what no status said: fifty files outside the chosen
 formatting, typing that only passes on the agent's tree, a continuous integration
 retained at the tooling step and never written, commits outside the convention. This
 module makes it a command, the same for both sides of the comparative bench
-(`maestro.scenarios.comparatif`).
+(`maestro.scenarios.comparison`).
 
 ## The rubric
 

@@ -131,7 +131,7 @@ un README qui renvoie vers le module réel du paquet (ex. `agents/developer/` �
 │   ├── queue/          #   File de tâches Celery + Redis, workers parallèles (Phase 1)
 │   ├── router/         #   Auto-assignation des tâches aux agents
 │   ├── sandbox/        #   Espace de travail isolé par tâche
-│   ├── scenarios/      #   Exercice construit, état du banc, banc comparatif (#1569, python -m maestro.scenarios.exercice)
+│   ├── scenarios/      #   Exercice construit, état du banc, banc comparatif (#1569, python -m maestro.scenarios.exercise)
 │   ├── telemetry/      #   Journal des étapes, comptabilité de coût par tâche, secrets expurgés
 │   ├── check_env.py    #   Vérification d'environnement (maestro-check-env)
 │   └── config.py       #   Modes d'authentification (§2.1)

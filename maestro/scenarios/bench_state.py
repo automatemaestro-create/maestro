@@ -13,7 +13,7 @@ to run on that same state.
 ## Why
 
 The populated screen that the visual review and the captures look at comes from
-**the real state an exercise left** (`maestro.scenarios.exercice`, #1569), served
+**the real state an exercise left** (`maestro.scenarios.exercise`, #1569), served
 by the real API (#1156). Nothing is fabricated. An exercise costs real model
 calls, so it is not replayed for every look: what it left is **reopened**, and
 its age is stated. A fresh state comes from running a fresh exercise, never a
@@ -126,7 +126,7 @@ FORMAT_VERSION = 1
 
 #: The actions, named in announcements and refusals.
 REOPEN_ACTION = "bash scripts/controltower/start.sh --etat-banc"
-EXERCISE_ACTION = ".venv/Scripts/python.exe -m maestro.scenarios.exercice"
+EXERCISE_ACTION = ".venv/Scripts/python.exe -m maestro.scenarios.exercise"
 STOP_ACTION = "bash scripts/controltower/start.sh --stop"
 
 #: The journal is rewritten in batches: one `RPUSH` per event would cost one round

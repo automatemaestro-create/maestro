@@ -1,7 +1,7 @@
 """The **disposable** workshops of trials: where they are born, what is read there, what is kept.
 
-An exercise (`maestro.scenarios.exercice`), like a comparison
-(`maestro.scenarios.comparatif`), needs projects of its own: it creates or seeds them in
+An exercise (`maestro.scenarios.exercise`), like a comparison
+(`maestro.scenarios.comparison`), needs projects of its own: it creates or seeds them in
 its **workshop**, and nothing is played on a project of the user.
 
 **Where.** Under `~/.maestro/ateliers/scenarios/<timestamp>/<project>` (#1457), and

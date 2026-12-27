@@ -82,7 +82,7 @@ chose qui te reste à juger est la **prose**.
    **son âge** en tête de sortie. Rien n'y est fabriqué : sans état à rouvrir, ou avec Redis
    injoignable, il n'y a **aucun** visuel, et le script nomme le geste qui le lève — pour un état
    absent ou trop vieux, un exercice joué sur `start.sh --etat-neuf` puis sauvé
-   (`.venv/Scripts/python.exe -m maestro.scenarios.exercice … sauver`), avec le **vrai modèle**.
+   (`.venv/Scripts/python.exe -m maestro.scenarios.exercise … sauver`), avec le **vrai modèle**.
    Ne le lance pas de toi-même : il coûte, et c'est à la personne qui présente de décider si
    l'état mérite d'être refait. Continue sans visuels et dis-le (étape 7).
    Les parcours **montrent sans rien exercer** : une écriture vers l'API y est refusée à la source.

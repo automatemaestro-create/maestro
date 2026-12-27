@@ -60,7 +60,7 @@
 # script n'en connaît aucun nom, Python résout.
 #
 # L'ÉTAT DU BANC (#1164, docs/40 §5). `--etat-banc` sert, par l'API réelle, l'état
-# que le dernier exercice sauvé (`maestro.scenarios.exercice … sauver`, #1569) a
+# que le dernier exercice sauvé (`maestro.scenarios.exercise … sauver`, #1569) a
 # laissé — celui de cette copie d'abord, sinon celui du poste, en le disant —,
 # rouvert à chaque démarrage sans rien rejouer, et DIT SON ÂGE. Il vit dans un jeu
 # de données à part (`<espace>.banc`, `.maestro/banc/`) : ni les données de la copie
@@ -949,7 +949,7 @@ while [ $# -gt 0 ]; do
       echo "$1 : le banc figé a quitté le dépôt (#1568) — aucun parcours ne se rejoue." >&2
       echo "  Un état neuf se fait par un exercice construit, sur une stack neuve :" >&2
       echo "    bash scripts/controltower/start.sh --etat-neuf --no-browser" >&2
-      echo "    .venv/Scripts/python.exe -m maestro.scenarios.exercice ouvrir … puis sauver" >&2
+      echo "    .venv/Scripts/python.exe -m maestro.scenarios.exercise ouvrir … puis sauver" >&2
       exit 2
       ;;
     --no-browser | --sans-navigateur) NAVIGATEUR_AUTO=0 ;;

@@ -188,7 +188,7 @@ est joué de bout en bout, juge et moteur mis à part, par `tests/test_projet_ou
 
 **L'état qu'un exercice laisse se rouvre, sans rien rejouer** (#1164, #1569). L'écran peuplé
 que regardent la relecture visuelle et les captures n'est pas un scénario factice : c'est l'état
-réel qu'un exercice a sauvé (`python -m maestro.scenarios.exercice … sauver`), servi par l'API
+réel qu'un exercice a sauvé (`python -m maestro.scenarios.exercise … sauver`), servi par l'API
 réelle. `bash scripts/controltower/start.sh --etat-banc` le rouvre sur la stack de la copie, dans
 un jeu de données à part (`<espace>.banc`, `.maestro/banc/`) qui ne touche ni aux données du
 worktree ni à celles du poste, et **dit son âge**. Il prend l'état que **cette copie** a sauvé ; à
@@ -237,7 +237,7 @@ dans `maestro/scenarios/projects.py`.
 **Un même objectif se joue sur Maestro et sur un agent seul, en plusieurs passages** (#1512). C'est
 la mesure du go/no-go de « Maestro fait mieux qu'un agent seul » ([docs/48](./48-decision-produit-pro-exploitable.md),
 [docs/50](./50-ecart-face-a-un-agent-seul.md)). Le bilan du 2026-10-14 l'avait jouée une fois de
-chaque côté, à la main ; `python -m maestro.scenarios.comparatif --objectif p5 --passages <n>` la
+chaque côté, à la main ; `python -m maestro.scenarios.comparison --objectif p5 --passages <n>` la
 joue en une commande, les côtés **alternés** d'un passage à l'autre :
 
 - **côté Maestro**, la vraie stack et le vrai modèle, l'objectif confié **par le fil** comme une

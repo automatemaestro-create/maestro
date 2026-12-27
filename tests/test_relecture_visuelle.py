@@ -587,7 +587,7 @@ def test_sans_etat_du_banc_le_peuple_se_nomme_et_rien_ne_se_rejoue(depot: DepotR
     assert resultat.returncode == 1
     assert "aucun exercice n'a laissé d'état sur ce poste" in resultat.stdout
     assert "bash scripts/controltower/start.sh --etat-neuf --no-browser" in resultat.stdout
-    assert "maestro.scenarios.exercice" in resultat.stdout, "on refait l'état par un exercice"
+    assert "maestro.scenarios.exercise" in resultat.stdout, "on refait l'état par un exercice"
     assert "--rejouer" not in resultat.stdout, "aucun parcours figé ne se rejoue"
 
 

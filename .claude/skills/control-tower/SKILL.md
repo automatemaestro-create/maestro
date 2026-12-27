@@ -125,7 +125,7 @@ données à part (ni celles de la copie ni celles du poste ne sont touchées), e
 derniers tickets ont ajoutées. Sans état sauvé, le lanceur le dit et s'arrête.
 Aucun parcours figé ne se rejoue (`--rejouer` est refusé, #1572) : un état neuf se
 fait par un **exercice** joué sur `--etat-neuf` puis sauvé
-(`.venv/Scripts/python.exe -m maestro.scenarios.exercice … sauver`), **avec le vrai
+(`.venv/Scripts/python.exe -m maestro.scenarios.exercise … sauver`), **avec le vrai
 modèle** — seulement quand l'état date ou manque. Le détail vit dans docs/40 §5 et
 `maestro/scenarios/bench_state.py`.
 

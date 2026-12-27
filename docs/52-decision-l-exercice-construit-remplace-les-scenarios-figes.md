@@ -83,7 +83,7 @@ Chaque lot livre une pièce, avec ses tests et sa doc. Ce document en dit la cib
 réécrit le présent.
 
 1. **#1569 — l'outil d'exercice.** Ce sont des verbes publics, une commande chacun
-   (`python -m maestro.scenarios.exercice`) :
+   (`python -m maestro.scenarios.exercise`) :
    - semer un projet, ou le faire naître dans le fil ;
    - dire un message au fil ;
    - répondre en mots, d'après les choix de la personne que la session a écrits ;

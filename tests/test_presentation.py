@@ -2163,7 +2163,7 @@ MOTIFS_REEL_PRESENTATION = (
     "l'état du banc",
     "la vraie Control Tower",
     "`source` se **recopie tel quel**",
-    "maestro.scenarios.exercice",
+    "maestro.scenarios.exercise",
     "Ne le lance pas de toi-même",
 )
 

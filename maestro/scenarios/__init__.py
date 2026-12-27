@@ -5,10 +5,10 @@ journey (#1568):
 
 - `exercice` — the exercise a session **builds** for what it has just implemented:
   one command per action, the oracle written before playing, a record under
-  `.maestro/exercices/<id>/` (`python -m maestro.scenarios.exercice`, #1569);
+  `.maestro/exercices/<id>/` (`python -m maestro.scenarios.exercise`, #1569);
 - `comparatif` — the comparative bench: one objective (`objectifs/*.toml`) played on
   Maestro and on a lone agent, over several trials, side by side
-  (`python -m maestro.scenarios.comparatif`, #1512).
+  (`python -m maestro.scenarios.comparison`, #1512).
 
 What they share, each on one question:
 
