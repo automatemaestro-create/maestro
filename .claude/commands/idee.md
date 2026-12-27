@@ -60,7 +60,11 @@ Quatre règles gouvernent tout le reste :
    - **Les jalons**, leur rail, leur échéance et leur avancement :
      ```
      bash scripts/gitlab/lib.sh milestones
+     bash scripts/gitlab/lib.sh milestones-chantier
      ```
+     Le second dit où en est la file produit : le **compte des jalons en chantier** contre le
+     **plafond** de quatre, et l'**ancre** — le jalon devant lequel rien ne passe (docs/48 §0, points 3
+     et 5). Ces deux lignes entrent telles quelles dans l'analyse, section « Place dans la file ».
      puis `bash scripts/gitlab/lib.sh milestone-issues "<titre>"` pour chaque jalon que l'idée touche.
    - **Les décisions écrites** : `docs/06-roadmap.md`, le cahier des charges (`docs/00`), les notes
      de décision (`docs/*-decision-*.md`) et les documents du domaine. Pour chaque décision que l'idée
@@ -112,6 +116,12 @@ Quatre règles gouvernent tout le reste :
      bash scripts/gitlab/lib.sh milestone-cree "<titre>" <AAAA-MM-JJ> <produit|outillage>
      ```
      Code `4` : le titre est déjà pris (fermé compris) — choisis-en un autre, ou règle l'existant.
+     Code `5` : le rail produit compte déjà quatre jalons en chantier · code `6` : le jalon naîtrait
+     devant le jalon ancré. Rien n'a été créé, et ce n'est pas à toi de passer outre : c'est une
+     **question de l'étape 5** (une décision écrite que l'idée renverserait) — ranger le chantier dans
+     un jalon existant, ou l'ouvrir quand même. Sur un « ouvre-le », rejoue la création avec
+     `--arbitre "<la raison de la personne, dans ses mots>"` : le verbe la consigne dans la
+     description du jalon.
      Puis pose ses **critères de sortie**, tirés de ce que la personne a dit et de rien d'autre : c'est
      le cadrage, et la personne vient de le faire (docs/10 §3.4 — un jalon sans critères ne se boucle
      pas). Écris-les dans un fichier, puis
@@ -125,7 +135,11 @@ Quatre règles gouvernent tout le reste :
    ```
    Une date **strictement entre** ses voisins quand il y a la place ; sinon, décale les suivants, un
    appel chacun, **dans l'ordre**. Chaque échéance qui bouge s'annonce avec l'ancienne et la nouvelle :
-   passer un jalon devant change ce que le prochain `/ticket-create` et le prochain run prendront. Tu
+   passer un jalon devant change ce que le prochain `/ticket-create` et le prochain run prendront.
+   Code `6` : le déplacement ferait passer un jalon devant le jalon ancré — reculer l'ancre elle-même
+   compte. Même règle qu'à la création : une question de l'étape 5, puis `--arbitre "<raison>"` sur
+   sa réponse, jamais une date choisie pour passer juste derrière la règle. Un ticket qui change de
+   jalon passe par `bash scripts/gitlab/lib.sh issue-milestone <iid> "<titre>"`. Tu
    ne **fermes** ni ne **renommes** aucun jalon — la fermeture est une décision humaine (docs/10 §3.4).
 
 7. **Crée les tickets**, par le skill **`/ticket-create`** et jamais par un `gh issue create` recopié

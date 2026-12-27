@@ -367,7 +367,8 @@ def jalons_rest(chemin, meth, args):
       **$GL_MS_TITRE** — la variable que `gl_milestone_numero_desc` pose sur `gh` lui-même, donc la
       sélection est faite sur la MÊME donnée que la vraie ;
     * ``milestones?state=open`` → une ligne TSV par jalon **entièrement soldé**
-      (``closed > 0 et open == 0``), description en base64, comme le `@base64` du verbe ;
+      (``closed > 0 et open == 0``), description en base64, comme le `@base64` du verbe — ou, quand
+      le programme lit ``due_on``, la FILE : tous les jalons ouverts avec leur échéance (#1517) ;
     * ``milestones/<n>`` → la description seule, ce que `gl_milestone_rail` lit pour la préserver ;
     * ``PATCH milestones/<n>`` → la description est **conservée dans l'état**, si bien qu'une pose
       se relit. Sans cette moitié, l'aller-retour et l'idempotence ne seraient pas éprouvables.
@@ -447,6 +448,21 @@ def jalons_rest(chemin, meth, args):
         sortie(compact({"message": "Not Found"}), code=1)
     if "state=open" in chemin:
         lignes = []
+        programme = args[args.index("--jq") + 1] if "--jq" in args else ""
+        if "due_on" in programme:
+            # La FILE (`GL_MS_FILE_JQ`, #1517) : tous les jalons ouverts, échéance comprise —
+            # elle se reconnaît à son `due_on`, que la convocation au bouclage ne lit pas.
+            # `tests/test_idee.py` garde que le programme n'a pas bougé sans ce double.
+            for jalon in jalons:
+                if jalon.get("state", "open") != "open":
+                    continue
+                brut = jalon.get("description", "").encode("utf-8")
+                corps = base64.b64encode(brut).decode("ascii")
+                lignes.append("\t".join([
+                    jalon["title"], (jalon.get("due_on") or "-")[:10],
+                    str(jalon.get("open_issues", 0)), str(jalon.get("closed_issues", 0)), corps,
+                ]))
+            sortie("".join(ligne + "\n" for ligne in lignes))
         for jalon in jalons:
             if jalon.get("state", "open") != "open":
                 continue
