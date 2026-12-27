@@ -611,3 +611,17 @@ def test_le_double_rejoue_le_programme_de_la_file() -> None:
         "\\t\\(.closed_issues // 0)\\t\\((.description // \"\") | @base64)\"'"
     ) in texte, "le programme de la file a bougé — `jalons_rest` rejoue encore l'ancien"
     assert 'milestones?state=open&per_page=100" --jq "$GL_MS_FILE_JQ"' in texte
+
+
+def test_idee_et_etat_des_lieux_lisent_la_file_et_docs_10_la_dit() -> None:
+    """C2 de #1517 : les deux commandes jouent la lecture de la file, la doc décrit les deux règles."""
+    etat_des_lieux = RACINE / ".claude" / "commands" / "etat-des-lieux.md"
+    for commande in (IDEE, etat_des_lieux):
+        joues = "\n".join(blocs_de_code(commande))
+        assert "bash scripts/gitlab/lib.sh milestones-chantier" in joues, commande.name
+        assert "plafond" in prose(commande) and "ancre" in prose(commande), commande.name
+    docs = prose(DOCS_10)
+    assert "#### La file produit : quatre jalons en chantier, et rien devant l'ancre (#1517)" in docs
+    for verbe in ("milestones-chantier", "milestone-ancre", "issue-milestone", "--arbitre"):
+        assert verbe in docs, verbe
+        assert verbe in LIB.read_text(encoding="utf-8")
