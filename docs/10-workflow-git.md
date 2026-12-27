@@ -699,6 +699,44 @@ son correctif dans sa PR au lieu de l'appliquer (§11.7). Le garde-fou est **au 
 #1055 : `queue.sh --touche-claude` (#612) nomme ceux du plan quelle que soit la portée, et
 `/orchestrate` le dit au feu vert. Ce n'est pas un refus, c'est un régime à connaître.
 
+#### La file produit : quatre jalons en chantier, et rien devant l'ancre (#1517)
+
+Deux constats du 2026-10-14 : **huit jalons produit ouverts en même temps**, et la **Phase 9
+reculée quatre fois**, chaque fois par un jalon neuf passé devant elle avec une bonne raison. La
+personne a validé deux règles ([docs/48 §0](./48-decision-produit-pro-exploitable.md), points 3
+et 5), et une règle écrite seulement dans la roadmap s'oublie : ce sont les **verbes de jalon** qui
+la disent. La décision reste humaine (§10) — la règle est sur le chemin, l'arbitrage la franchit.
+
+- **Au plus quatre jalons produit en chantier.** En chantier = **ouvert et portant au moins un
+  ticket ouvert** ; un jalon soldé et non fermé ne compte pas (sa convocation au bouclage reste à
+  `milestones-a-boucler`), un jalon vide non plus. `lib.sh milestone-cree … produit` rend **`5`** et
+  ne crée rien quand le rail en compte déjà quatre. Le rail d'outillage n'a pas de plafond. Le
+  plafond est une **décision**, jamais une mesure (`MAESTRO_JALONS_CHANTIER_MAX` ne sert qu'aux
+  tests et aux essais).
+- **Rien ne passe devant un jalon ancré.** L'ancre est une ligne **`ancre: oui`** dans la
+  description du jalon, sur le patron de `rail: outillage`, lue et posée par
+  `lib.sh milestone-ancre "<titre>" [oui|non]` ; elle est posée sur « Phase 9 — Poste de travail :
+  distribution ». Elle ne vaut que **dans son rail**. `milestone-cree` rend **`6`** pour un jalon
+  qui naîtrait devant elle, `milestone-echeance` aussi pour un déplacement qui fait passer un jalon
+  devant — y compris **reculer l'ancre elle-même**, qui fait passer devant elle ceux qu'elle
+  précédait. « Devant » = une échéance **au plus égale** à celle de l'ancre : à échéance égale,
+  l'ordre de GitHub n'est pas garanti, et le doute ne passe pas.
+- **L'arbitrage écrit.** Les deux verbes passent avec `--arbitre "<raison>"`, et la raison
+  s'écrit, datée, avec la règle franchie, dans la section **`## Arbitrages`** de la description du
+  jalon créé ou déplacé — la raison vit avec le jalon qu'elle a laissé passer. Pour un déplacement,
+  elle s'écrit **avant** l'échéance : un déplacement sans sa raison est ce que la règle interdit,
+  une raison sans déplacement se rejoue sans doublon. Une raison vide est refusée avant la forge.
+
+`lib.sh milestones-chantier [rail]` dit où en est la file : le compte des jalons en chantier contre
+le plafond, l'ancre, puis ces jalons dans l'ordre de l'échéance. **`/idee`** et
+**`/etat-des-lieux`** le lisent et le recopient ; `/idee` traite un `5` ou un `6` comme une
+**question à la personne** (une décision écrite que l'idée renverserait), jamais comme un obstacle à
+contourner par une date choisie juste derrière la règle.
+
+Un ticket change de jalon par `lib.sh issue-milestone <iid> "<titre>"` — le 2026-10-14, sept
+tickets ont dû l'être par `gh issue edit`. Le jalon se résout par son titre ; un jalon **fermé** est
+refusé (`4`), parce qu'y ranger un ticket ouvert le dé-solderait.
+
 ### 3.5 Socle Projects v2 — le champ Status qui porte le cycle de vie
 
 Le cycle de vie décrit en §3.1 est porté par six labels **parce que GitLab Free ne proposait rien

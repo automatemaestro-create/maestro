@@ -1292,20 +1292,32 @@ gl_date_valide() {
   [ "$(date -d "$1" +%F 2>/dev/null)" = "$1" ]
 }
 
-# gl_milestone_echeance <titre-exact> [<AAAA-MM-JJ>] -> LIT l'échéance du jalon, ou la POSE.
-# Codes : 0 = lue (date sur stdout) / posée / déjà à jour · 3 = aucune échéance, rien sur stdout ·
-# 2 = usage ou date invalide · 1 = jalon inconnu ou échec côté forge.
+# gl_milestone_echeance <titre-exact> [<AAAA-MM-JJ> [--arbitre "<raison>"]] -> LIT l'échéance du
+# jalon, ou la POSE. Codes : 0 = lue (date sur stdout) / posée / déjà à jour · 3 = aucune échéance,
+# rien sur stdout · 6 = le déplacement fait passer un jalon devant un jalon ANCRÉ, rien n'est écrit ·
+# 2 = usage ou date invalide · 1 = jalon inconnu, file illisible ou échec côté forge.
 #
 # Un jalon SANS échéance se trie en DERNIER chez GitHub (`DUE_DATE ASC`) : c'est une place dans la
 # file, pas une absence — d'où le 3 muet, qui n'est pas une panne.
+#
+# LA RÈGLE DE L'ANCRE (#1517) se joue sur la pose seulement : rien ne passe devant un jalon ancré
+# sans arbitrage écrit. `--arbitre` la franchit et consigne sa raison sur le jalon déplacé, AVANT
+# l'échéance : un déplacement sans sa raison écrite est ce que la règle interdit, alors qu'une raison
+# écrite pour un déplacement que la forge a refusé se rejoue sans doublon. La règle vit dans
+# `gl_file_franchissements`.
 gl_milestone_echeance() {
-  local titre="$1" date="${2:-}" fiche numero courant
+  local titre="" date="" arbitre="" fiche numero courant franchis
+  gl_arbitre_args "$@" || return 2
+  titre="${GL_ARGS_POS[0]:-}"; date="${GL_ARGS_POS[1]:-}"; arbitre="$GL_ARGS_ARBITRE"
   if [ -z "$titre" ]; then
-    echo "usage: gl_milestone_echeance <titre-exact-du-jalon> [<AAAA-MM-JJ>]" >&2; return 2
+    echo "usage: gl_milestone_echeance <titre-exact-du-jalon> [<AAAA-MM-JJ> [--arbitre \"<raison>\"]]" >&2; return 2
   fi
   if [ -n "$date" ] && ! gl_date_valide "$date"; then
     echo "gl_milestone_echeance : « $date » n'est pas une date AAAA-MM-JJ — rien n'a été demandé à la forge." >&2
     return 2
+  fi
+  if [ -z "$date" ] && [ -n "$GL_ARGS_ARBITRE_VU" ]; then
+    echo "gl_milestone_echeance : --arbitre accompagne une POSE d'échéance, pas sa lecture." >&2; return 2
   fi
   gh_require || return 1
 
@@ -1323,6 +1335,35 @@ gl_milestone_echeance() {
     printf 'jalon « %s » : échéance déjà au %s — rien à écrire.\n' "$titre" "$date"
     return 0
   fi
+
+  franchis="$(gl_file_franchissements deplace "$titre" "$date")" || {
+    echo "gl_milestone_echeance : la file des jalons est illisible — la règle de l'ancre n'est pas vérifiable, rien n'a été écrit." >&2
+    return 1; }
+  if [ -n "$franchis" ]; then
+    gl_file_dit_franchis gl_milestone_echeance "$titre" "$franchis"
+    if [ -z "$arbitre" ]; then
+      gl_file_dit_arbitre gl_milestone_echeance "rien n'a été écrit"
+      return 6
+    fi
+    gl_milestone_arbitrage_consigne "$titre" \
+      "échéance ${courant:-aucune} → $date" "$(gl_file_regles "$titre" "$franchis")" "$arbitre" || {
+        echo "gl_milestone_echeance : l'arbitrage n'a pas pu être consigné sur « $titre » — l'échéance n'a pas bougé." >&2
+        return 1; }
+  elif [ -n "$arbitre" ]; then
+    echo "gl_milestone_echeance : aucune règle franchie — l'arbitrage n'a rien à consigner." >&2
+  fi
+
+  gl_ms_echeance_patch "$numero" "$titre" "$courant" "$date" || return 1
+  [ -n "$franchis" ] && printf 'jalon « %s » : arbitrage consigné dans sa section « %s ».\n' \
+    "$titre" "$GL_MS_ARBITRAGES_SECTION"
+  return 0
+}
+
+# gl_ms_echeance_patch <numéro> <titre> <échéance-courante|""> <AAAA-MM-JJ> -> la seule écriture de
+# l'échéance d'un jalon, partagée par `milestone-echeance` et `milestone-cree`. Elle ne juge rien :
+# les règles de la file se jouent avant, chez l'appelant.
+gl_ms_echeance_patch() {
+  local numero="$1" titre="$2" courant="$3" date="$4"
   # Minuit UTC, comme les échéances déjà posées sur le dépôt : c'est la date qu'on relit, et la
   # comparer à des jalons posés autrement la décalerait d'un jour selon le fuseau.
   gh api --method PATCH "repos/$GL_GH_REPO/milestones/$numero" \
@@ -1351,10 +1392,19 @@ gl_milestone_echeance() {
 # suffit à inverser deux jalons voisins. Le jalon naît donc SANS échéance, `gl_milestone_echeance`
 # la pose par PATCH — un seul chemin d'écriture de la date —, puis la fiche est RELUE : l'échéance
 # annoncée est celle que la forge rend, ou le verbe échoue en le disant.
+#
+# DEUX RÈGLES DE LA FILE (#1517) se jouent AVANT la création, sur une lecture de la file : un jalon
+# produit ne s'ouvre pas quand le rail compte déjà `GL_JALONS_CHANTIER_MAX` jalons en chantier
+# (code 5), et un jalon ne naît pas devant un jalon ancré de son rail (code 6). Les deux franchies,
+# c'est 5 qui sort et les deux sont dites. `--arbitre "<raison>"` les franchit : le jalon est créé,
+# puis la raison est consignée dans sa description.
 gl_milestone_cree() {
-  local titre="$1" date="${2:-}" rail="${3:-produit}" fiche relue
+  local titre date rail fiche relue franchis arbitre numero code
+  gl_arbitre_args "$@" || return 2
+  titre="${GL_ARGS_POS[0]:-}"; date="${GL_ARGS_POS[1]:-}"; rail="${GL_ARGS_POS[2]:-produit}"
+  arbitre="$GL_ARGS_ARBITRE"
   if [ -z "$titre" ] || [ -z "$date" ]; then
-    echo "usage: gl_milestone_cree <titre> <AAAA-MM-JJ> [produit|outillage]" >&2; return 2
+    echo "usage: gl_milestone_cree <titre> <AAAA-MM-JJ> [produit|outillage] [--arbitre \"<raison>\"]" >&2; return 2
   fi
   if ! gl_date_valide "$date"; then
     echo "gl_milestone_cree : « $date » n'est pas une date AAAA-MM-JJ — rien n'a été demandé à la forge." >&2
@@ -1371,6 +1421,21 @@ gl_milestone_cree() {
     return 4
   fi
 
+  franchis="$(gl_file_franchissements neuf "$titre" "$date" "$rail")" || {
+    echo "gl_milestone_cree : la file des jalons est illisible — ses règles ne sont pas vérifiables, rien n'a été créé." >&2
+    return 1; }
+  if [ -n "$franchis" ]; then
+    gl_file_dit_franchis gl_milestone_cree "$titre" "$franchis"
+    if [ -z "$arbitre" ]; then
+      gl_file_dit_arbitre gl_milestone_cree "rien n'a été créé"
+      code=6
+      printf '%s\n' "$franchis" | grep -q '^chantier' && code=5
+      return "$code"
+    fi
+  elif [ -n "$arbitre" ]; then
+    echo "gl_milestone_cree : aucune règle franchie — l'arbitrage n'a rien à consigner." >&2
+  fi
+
   # Le marqueur de rail est la description entière d'un jalon d'outillage neuf, EN TÊTE comme le
   # pose `gl_milestone_rail` ; un jalon produit naît sans description (« produit » est l'absence du
   # marqueur). Les sections de cadrage s'ajoutent ensuite en queue, par `milestone-criteres`.
@@ -1381,16 +1446,309 @@ gl_milestone_cree() {
     gh api --method POST "repos/$GL_GH_REPO/milestones" --raw-field title="$titre" >/dev/null
   fi || { echo "gl_milestone_cree : échec de la création de « $titre »" >&2; return 1; }
 
-  gl_milestone_echeance "$titre" "$date" >/dev/null || {
+  # L'échéance passe par l'écriture partagée, SANS rejouer les règles : elles viennent d'être jugées
+  # sur ce jalon, et les rejouer refuserait la date d'un jalon dont l'arbitrage est donné.
+  fiche="$(gl_milestone_fiche "$titre")" && numero="${fiche%%$'\t'*}" &&
+    gl_ms_echeance_patch "$numero" "$titre" "" "$date" >/dev/null || {
     echo "gl_milestone_cree : « $titre » est créé SANS échéance — il se range dernier de son rail." >&2
-    echo "  À reposer : milestone-echeance \"$titre\" $date" >&2
+    echo "  À reposer : milestone-echeance \"$titre\" $date${arbitre:+ --arbitre \"<raison>\"}" >&2
     return 1; }
   relue="$(gl_milestone_echeance "$titre")" || relue=""
   if [ "$relue" != "$date" ]; then
     echo "gl_milestone_cree : « $titre » est créé, mais la forge rend l'échéance « ${relue:-aucune} » au lieu de $date." >&2
     return 1
   fi
+  if [ -n "$franchis" ]; then
+    gl_milestone_arbitrage_consigne "$titre" "créé au $date" \
+      "$(gl_file_regles "$titre" "$franchis")" "$arbitre" || {
+        echo "gl_milestone_cree : « $titre » est créé, mais son arbitrage n'a PAS pu être consigné dans sa description." >&2
+        return 1; }
+  fi
   printf 'jalon « %s » créé — échéance %s (relue), rail %s.\n' "$titre" "$date" "$rail"
+  [ -n "$franchis" ] && printf 'jalon « %s » : arbitrage consigné dans sa section « %s ».\n' \
+    "$titre" "$GL_MS_ARBITRAGES_SECTION"
+  return 0
+}
+
+# --- Deux règles de la file produit (#1517, docs/48 §0 points 3 et 5) ----------------------------
+# Huit jalons produit ouverts en même temps, et la Phase 9 reculée quatre fois par un jalon passé
+# devant elle avec une bonne raison : deux règles validées le 2026-10-14, qu'un texte de roadmap
+# seul laissait oublier. Les verbes les DISENT et passent sur un arbitrage écrit — la décision reste
+# humaine (docs/10 §10), la règle est sur le chemin.
+#
+#   · AU PLUS `GL_JALONS_CHANTIER_MAX` JALONS PRODUIT EN CHANTIER. En chantier = ouvert ET au moins
+#     un ticket ouvert. Un jalon soldé mais non fermé ne compte pas (`milestones-a-boucler` le
+#     convoque), un jalon vide non plus : il n'occupe personne. Le plafond est une DÉCISION
+#     (docs/48 §0 point 5), jamais une mesure : il ne se déplace pas en invoquant un chiffre.
+#   · RIEN NE PASSE DEVANT UN JALON ANCRÉ. L'ancre est une ligne « ancre: oui » dans la description,
+#     sur le patron de « rail: outillage » (#617), et elle ne vaut que dans le rail du jalon ancré :
+#     chaque rail a sa file (`current-milestone`). « Devant » = une échéance au plus égale à celle
+#     de l'ancre — à échéance égale l'ordre de GitHub n'est pas garanti, et le doute ne passe pas.
+#
+# L'arbitrage s'écrit dans la section « ## Arbitrages » du jalon créé ou déplacé, une ligne datée par
+# geste : la raison vit avec le jalon qu'elle a laissé passer.
+GL_ANCRE_MOTIF='^[[:space:]]*ancre:[[:space:]]*oui[[:space:]]*$'
+GL_JALONS_CHANTIER_MAX="${MAESTRO_JALONS_CHANTIER_MAX:-4}"
+GL_MS_ARBITRAGES_SECTION="${MAESTRO_MS_ARBITRAGES_SECTION:-Arbitrages}"
+
+# La file : les jalons OUVERTS, une ligne chacun, description en base64 (une ligne par jalon, octets
+# intacts — raison de `gl_milestones_a_boucler`). Le programme vit dans une variable parce que le
+# double de `tests/harnais_forge.py` le rejoue en Python, et que `tests/test_idee.py` garde qu'il n'a
+# pas bougé sans lui.
+GL_MS_FILE_JQ='.[] | "\(.title)\t\((.due_on // "-")[0:10])\t\(.open_issues // 0)\t\(.closed_issues // 0)\t\((.description // "") | @base64)"'
+
+# gl_ancre_de <texte> -> « oui » si la description porte le marqueur sur une ligne à lui, « non »
+# sinon. Une ligne entière et pas une sous-chaîne : une raison d'arbitrage ou un cadrage qui CITE la
+# règle n'ancre pas le jalon qui la porte.
+gl_ancre_de() {
+  if printf '%s\n' "$1" | grep -Eqi "$GL_ANCRE_MOTIF"; then
+    printf 'oui\n'
+  else
+    printf 'non\n'
+  fi
+}
+
+# gl_milestones_file -> les jalons ouverts, en UN aller :
+#     titre <TAB> echeance|- <TAB> ouverts <TAB> fermes <TAB> rail <TAB> ancre
+# Rail et ancre sont rendus par `gl_rail_de` et `gl_ancre_de`, jamais redits. Code 1 : forge muette.
+gl_milestones_file() {
+  local flux titre echeance ouverts fermes corps desc
+  flux="$(gh api "repos/$GL_GH_REPO/milestones?state=open&per_page=100" --jq "$GL_MS_FILE_JQ")" || return 1
+  while IFS=$'\t' read -r titre echeance ouverts fermes corps; do
+    [ -n "$titre" ] || continue
+    desc="$(printf '%s' "$corps" | base64 -d 2>/dev/null)"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$titre" "$echeance" "$ouverts" "$fermes" \
+      "$(gl_rail_de "$desc")" "$(gl_ancre_de "$desc")"
+  done <<EOF
+$flux
+EOF
+}
+
+# gl_file_franchissements <neuf|deplace> <titre> <AAAA-MM-JJ> [rail-du-neuf] -> les règles que le
+# geste franchirait, une ligne chacune, RIEN s'il n'en franchit aucune :
+#     chantier <TAB> <en chantier> <TAB> <plafond>
+#     ancre <TAB> <jalon ancré> <TAB> <son échéance après le geste> <TAB> <jalon qui passe devant>
+# Code 1 : file illisible. Un jalon déplacé qui n'est pas ouvert ne franchit rien : il n'est plus
+# dans la file.
+#
+# L'ANCRE SE JUGE AVANT ET APRÈS LE GESTE, et pas sur le seul jalon déplacé : reculer le jalon ancré
+# lui-même fait passer devant lui ceux qu'il précédait — exactement comme les quatre reculs de la
+# Phase 9. Un jalon déjà devant l'ancre qui y reste ne franchit rien.
+gl_file_franchissements() {
+  local mode="$1" titre="$2" date="$3" rail="${4:-produit}" file
+  file="$(gl_milestones_file)" || return 1
+  printf '%s\n' "$file" | GL_FILE_MODE="$mode" GL_FILE_CIBLE="$titre" GL_FILE_DATE="$date" \
+    GL_FILE_RAIL="$rail" GL_FILE_MAX="$GL_JALONS_CHANTIER_MAX" awk -F'\t' '
+    function devant(dm, da) { return dm != "-" && (da == "-" || dm <= da) }
+    BEGIN {
+      mode = ENVIRON["GL_FILE_MODE"]; cible = ENVIRON["GL_FILE_CIBLE"]
+      neuve = ENVIRON["GL_FILE_DATE"]; max = ENVIRON["GL_FILE_MAX"] + 0
+    }
+    $1 != "" { n++; T[n] = $1; D[n] = $2; O[n] = $3 + 0; R[n] = $5; A[n] = $6; if ($1 == cible) ic = n }
+    END {
+      if (mode == "deplace") {
+        if (!ic) exit 0
+        rail = R[ic]
+      } else {
+        rail = ENVIRON["GL_FILE_RAIL"]
+        if (rail == "produit") {
+          c = 0
+          for (i = 1; i <= n; i++) if (R[i] == "produit" && O[i] > 0) c++
+          if (c >= max) print "chantier\t" c "\t" max
+        }
+        n++; T[n] = cible; D[n] = "-"; O[n] = 0; R[n] = rail; A[n] = "non"; ic = n
+      }
+      for (a = 1; a <= n; a++) {
+        if (R[a] != rail || A[a] != "oui") continue
+        da0 = D[a]; da1 = (a == ic) ? neuve : D[a]
+        for (m = 1; m <= n; m++) {
+          if (m == a || R[m] != rail) continue
+          dm0 = D[m]; dm1 = (m == ic) ? neuve : D[m]
+          if (devant(dm1, da1) && !devant(dm0, da0)) print "ancre\t" T[a] "\t" da1 "\t" T[m]
+        }
+      }
+    }'
+}
+
+# gl_file_regles <titre> <franchissements> -> les règles franchies, en une phrase : ce qui s'écrit
+# dans l'arbitrage, et ce que la personne lit au refus.
+gl_file_regles() {
+  local titre="$1" genre a b c phrase="" morceau
+  while IFS=$'\t' read -r genre a b c; do
+    case "$genre" in
+      chantier) morceau="ouvert alors que le rail produit compte déjà $a jalons en chantier (plafond $b)" ;;
+      ancre)
+        if [ "$c" = "$titre" ]; then
+          morceau="passe devant le jalon ancré « $a » ($b)"
+        else
+          morceau="fait passer « $c » devant le jalon ancré « $a » ($b)"
+        fi ;;
+      *) continue ;;
+    esac
+    phrase="${phrase:+$phrase ; }$morceau"
+  done <<EOF
+$2
+EOF
+  printf '%s\n' "$phrase"
+}
+
+# gl_file_dit_franchis <verbe> <titre> <franchissements> -> le refus, nommé sur stderr.
+gl_file_dit_franchis() {
+  printf '%s : « %s » %s — docs/48 §0 (points 3 et 5).\n' "$1" "$2" "$(gl_file_regles "$2" "$3")" >&2
+}
+
+# gl_file_dit_arbitre <verbe> <ce-qui-n-a-pas-eu-lieu> -> le geste d'après, nommé sur stderr.
+gl_file_dit_arbitre() {
+  echo "$1 : $2. Le geste passe sur un arbitrage écrit : --arbitre \"<raison>\", consignée dans la description du jalon." >&2
+}
+
+# gl_arbitre_args <arguments…> -> range les positionnels dans GL_ARGS_POS et la raison de
+# `--arbitre "<raison>"` (ou `--arbitre=<raison>`) dans GL_ARGS_ARBITRE ; GL_ARGS_ARBITRE_VU dit que
+# l'option a été donnée. Code 2 : raison absente ou blanche — refusée avant la forge, car un
+# arbitrage sans raison n'est pas écrit. Une raison sur plusieurs lignes est remise sur une seule :
+# elle devient UNE ligne de la section.
+gl_arbitre_args() {
+  GL_ARGS_POS=(); GL_ARGS_ARBITRE=""; GL_ARGS_ARBITRE_VU=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --arbitre)
+        if [ $# -lt 2 ]; then echo "--arbitre attend une raison : --arbitre \"<raison>\"" >&2; return 2; fi
+        GL_ARGS_ARBITRE="$2"; GL_ARGS_ARBITRE_VU=1; shift 2 ;;
+      --arbitre=*) GL_ARGS_ARBITRE="${1#--arbitre=}"; GL_ARGS_ARBITRE_VU=1; shift ;;
+      *) GL_ARGS_POS+=("$1"); shift ;;
+    esac
+  done
+  if [ -n "$GL_ARGS_ARBITRE_VU" ]; then
+    GL_ARGS_ARBITRE="$(printf '%s' "$GL_ARGS_ARBITRE" | tr '\r\n' '  ' | sed 's/[[:space:]]\{1,\}/ /g; s/^ //; s/ $//')"
+    if [ -z "$GL_ARGS_ARBITRE" ]; then
+      echo "--arbitre attend une raison écrite : un arbitrage sans raison n'en est pas un." >&2; return 2
+    fi
+  fi
+  return 0
+}
+
+# gl_milestone_arbitrage_consigne <titre> <geste> <règles> <raison> -> ajoute une ligne datée à la
+# section « ## Arbitrages » du jalon, sans toucher au reste de la description (`gl_milestone_section`
+# préserve le marqueur de rail en tête). Une ligne déjà présente n'est pas réécrite : le geste se
+# rejoue sans doublon. Code 1 : jalon illisible ou écriture refusée.
+gl_milestone_arbitrage_consigne() {
+  local titre="$1" ligne existant rc fichier
+  ligne="- $(date +%F) — $2 : $3. Arbitrage : $4"
+  existant="$(gl_milestone_section "$titre" "$GL_MS_ARBITRAGES_SECTION" 2>/dev/null)"; rc=$?
+  case "$rc" in 0|3) ;; *) return 1 ;; esac
+  if [ -n "$existant" ] && printf '%s\n' "$existant" | grep -Fxq -- "$ligne"; then return 0; fi
+  # Le corps ne fait que passer : il part dans la forge, personne ne relit ce fichier.
+  fichier="$(mktemp "${TMPDIR:-/tmp}/maestro-arbitrage.XXXXXX")" || return 1
+  { [ -n "$existant" ] && printf '%s\n' "$existant"; printf '%s\n' "$ligne"; } >"$fichier"
+  gl_milestone_section "$titre" "$GL_MS_ARBITRAGES_SECTION" "$fichier" >/dev/null; rc=$?
+  rm -f "$fichier"
+  return "$rc"
+}
+
+# gl_milestones_chantier [rail] -> où en est la file d'un rail (défaut produit), pour `/idee` et
+# `/etat-des-lieux` : le compte des jalons en chantier contre le plafond, l'ancre, puis les jalons en
+# chantier. Codes : 0 · 2 = rail inconnu · 1 = forge muette.
+#     # rail produit : 8 jalon(s) en chantier, plafond 4 — …
+#     # ancre : <titre> (<échéance>)
+#     # titre <TAB> echeance <TAB> ouverts <TAB> total <TAB> ancre
+#     <une ligne par jalon en chantier, dans l'ordre de la file>
+# Le plafond ne vaut que pour le rail produit (docs/48 §0 point 5) : l'outillage dit son compte sans
+# plafond. L'ordre est celui de l'échéance, sans échéance en dernier, comme `current-milestone`.
+gl_milestones_chantier() {
+  local rail="${1:-produit}" file n ancres
+  if ! gl_rail_valide "$rail"; then
+    echo "gl_milestones_chantier : rail inconnu « $rail » (attendu : produit | outillage)" >&2; return 2
+  fi
+  gh_require || return 1
+  file="$(gl_milestones_file)" || {
+    echo "gl_milestones_chantier : la file des jalons est illisible (forge muette)." >&2; return 1; }
+  file="$(printf '%s\n' "$file" | awk -F'\t' -v OFS='\t' -v r="$rail" \
+    '$1 != "" && $5 == r { print ($2 == "-" ? "9999-99-99" : $2), $0 }' | sort -t$'\t' -k1,1 | cut -f2-)"
+  n="$(printf '%s\n' "$file" | awk -F'\t' '$1 != "" && $3 > 0' | wc -l | tr -d ' ')"
+  if [ "$rail" = produit ]; then
+    if [ "$n" -ge "$GL_JALONS_CHANTIER_MAX" ]; then
+      printf '# rail produit : %s jalon(s) en chantier, plafond %s — un jalon neuf ne s'"'"'ouvre que sur arbitrage écrit (milestone-cree --arbitre).\n' "$n" "$GL_JALONS_CHANTIER_MAX"
+    else
+      printf '# rail produit : %s jalon(s) en chantier, plafond %s — place pour %s de plus.\n' \
+        "$n" "$GL_JALONS_CHANTIER_MAX" "$((GL_JALONS_CHANTIER_MAX - n))"
+    fi
+  else
+    printf '# rail %s : %s jalon(s) en chantier, sans plafond.\n' "$rail" "$n"
+  fi
+  ancres="$(printf '%s\n' "$file" | awk -F'\t' '$1 != "" && $6 == "oui" { print "# ancre : " $1 " (" ($2 == "-" ? "sans échéance" : $2) ") — rien ne passe devant sans arbitrage écrit (milestone-echeance --arbitre)." }')"
+  printf '%s\n' "${ancres:-# ancre : aucune sur ce rail.}"
+  printf '# titre\techeance\touverts\ttotal\tancre\n'
+  printf '%s\n' "$file" | awk -F'\t' -v OFS='\t' '$1 != "" && $3 > 0 { print $1, $2, $3, $3 + $4, $6 }'
+}
+
+# gl_milestone_ancre <titre-exact> [oui|non] -> LIT l'ancre d'un jalon (sans second argument :
+# « oui » ou « non ») ou la POSE, en ajoutant ou retirant la ligne « ancre: oui » de sa description.
+# Idempotent. Codes : 0 · 2 = usage · 1 = jalon inconnu ou échec côté forge. Même patron que
+# `gl_milestone_rail` : marqueur EN TÊTE, description préservée.
+gl_milestone_ancre() {
+  local titre="$1" voulu="${2:-}" brut numero desc courant nouvelle
+  if [ -z "$titre" ]; then echo "usage: gl_milestone_ancre <titre-exact-du-jalon> [oui|non]" >&2; return 2; fi
+  case "$voulu" in
+    ""|oui|non) ;;
+    *) echo "gl_milestone_ancre : « $voulu » inconnu (attendu : oui | non)" >&2; return 2 ;;
+  esac
+  gh_require || return 1
+  brut="$(gl_milestone_numero_desc "$titre")" || {
+    echo "gl_milestone_ancre : aucun jalon intitulé « $titre »" >&2; return 1; }
+  numero="${brut%%$'\n'*}"
+  case "$brut" in *$'\n'*) desc="${brut#*$'\n'}" ;; *) desc="" ;; esac
+  courant="$(gl_ancre_de "$desc")"
+  if [ -z "$voulu" ]; then printf '%s\n' "$courant"; return 0; fi
+  if [ "$courant" = "$voulu" ]; then
+    printf 'jalon « %s » : ancre déjà « %s » — rien à écrire.\n' "$titre" "$voulu"
+    return 0
+  fi
+  if [ "$voulu" = oui ]; then
+    nouvelle="ancre: oui"
+    [ -n "$desc" ] && nouvelle="$nouvelle
+$desc"
+  else
+    nouvelle="$(printf '%s\n' "$desc" | grep -Eiv "$GL_ANCRE_MOTIF")"
+  fi
+  gh api --method PATCH "repos/$GL_GH_REPO/milestones/$numero" \
+    --raw-field description="$nouvelle" >/dev/null || {
+      echo "gl_milestone_ancre : échec de l'écriture sur « $titre »" >&2; return 1; }
+  printf 'jalon « %s » : ancre « %s » → « %s ».\n' "$titre" "$courant" "$voulu"
+}
+
+# gl_issue_milestone <iid> <titre-exact-du-jalon> -> DÉPLACE un ticket vers un autre jalon. Codes :
+# 0 = déplacé / déjà dans ce jalon · 4 = jalon fermé, rien écrit · 2 = usage · 1 = ticket ou jalon
+# inconnu, ou échec côté forge.
+#
+# Un VERBE et non un `gh issue edit --milestone` dans les prompts (#1517 : sept tickets déplacés à la
+# main le 2026-10-14) : les écritures de forge sont interdites sous `.claude/commands/**`, et le
+# numéro du jalon se résout ici, par son titre, fermés compris. Un jalon FERMÉ est refusé : y ranger
+# un ticket ouvert le dé-solderait sans que personne l'ait rouvert.
+gl_issue_milestone() {
+  local iid="$1" titre="${2:-}" brut avant fiche numero etat
+  if [ -z "$iid" ] || [ -z "$titre" ]; then
+    echo "usage: gl_issue_milestone <iid> <titre-exact-du-jalon>" >&2; return 2
+  fi
+  case "$iid" in *[!0-9]*) echo "gl_issue_milestone : « $iid » n'est pas un numéro de ticket" >&2; return 2 ;; esac
+  gh_require || return 1
+  brut="$(gl_issue_raw "$iid")" || {
+    echo "gl_issue_milestone : ticket #$iid illisible — rien n'a été écrit." >&2; return 1; }
+  avant="$(printf '%s\n' "$brut" | awk -F'\t' '$1 == "milestone:" { print $2; exit }')"
+  if [ "$avant" = "$titre" ]; then
+    printf 'ticket #%s : déjà dans le jalon « %s » — rien à écrire.\n' "$iid" "$titre"
+    return 0
+  fi
+  fiche="$(gl_milestone_fiche "$titre")" || {
+    echo "gl_issue_milestone : aucun jalon intitulé « $titre » — rien n'a été écrit." >&2; return 1; }
+  IFS=$'\t' read -r numero _ etat <<<"$fiche"
+  if [ "$etat" = closed ]; then
+    echo "gl_issue_milestone : « $titre » est fermé — y ranger #$iid le dé-solderait. Rien n'a été écrit." >&2
+    return 4
+  fi
+  gh api --method PATCH "repos/$GL_GH_REPO/issues/$iid" -F "milestone=$numero" >/dev/null || {
+    echo "gl_issue_milestone : échec de l'écriture — #$iid reste dans « ${avant:-aucun jalon} »." >&2
+    return 1; }
+  printf 'ticket #%s : jalon « %s » → « %s ».\n' "$iid" "${avant:-aucun}" "$titre"
 }
 
 # gl_prio_pose <iid> <haute|moyenne|basse> -> REMPLACE la priorité d'un ticket. Codes : 0 = posée /
@@ -9835,6 +10193,9 @@ if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
     milestones-a-boucler) gl_milestones_a_boucler ;;
     milestone-echeance) gl_milestone_echeance "$@" ;;
     milestone-cree)     gl_milestone_cree "$@" ;;
+    milestones-chantier) gl_milestones_chantier "$@" ;;
+    milestone-ancre)    gl_milestone_ancre "$@" ;;
+    issue-milestone)    gl_issue_milestone "$@" ;;
     prio-pose)          gl_prio_pose "$@" ;;
     issue-link)     gl_issue_link "$@" ;;
     subticket-add)   gl_subticket_add "$@" ;;
@@ -9977,10 +10338,15 @@ if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
       echo "                                      fichier — idempotent. 0=lu/écrit, 3=aucun, muet — #757)" >&2
       echo "  milestones-a-boucler               (jalons actifs entièrement soldés SANS verdict consigné : titre/rail/" >&2
       echo "                                      critères/fermés/total, TSV. 0=il y en a, 3=aucun et muet — #758)" >&2
-      echo "  milestone-echeance <titre> [<AAAA-MM-JJ>]  (lit l'échéance du jalon, ou la pose — la date EST l'ordre" >&2
-      echo "                                      des jalons d'un rail. 0=lue/posée, 3=aucune et muet — #1013)" >&2
-      echo "  milestone-cree <titre> <AAAA-MM-JJ> [produit|outillage]  (crée un jalon, échéance et rail posés ;" >&2
-      echo "                                      4 = titre déjà pris, rien créé — #1013)" >&2
+      echo "  milestone-echeance <titre> [<AAAA-MM-JJ> [--arbitre \"<raison>\"]]  (lit l'échéance du jalon, ou la pose —" >&2
+      echo "                                      la date EST l'ordre des jalons d'un rail. 0=lue/posée, 3=aucune et muet," >&2
+      echo "                                      6=passerait devant un jalon ancré, rien écrit — #1013, #1517)" >&2
+      echo "  milestone-cree <titre> <AAAA-MM-JJ> [produit|outillage] [--arbitre \"<raison>\"]  (crée un jalon, échéance" >&2
+      echo "                                      et rail posés ; 4=titre déjà pris, 5=rail produit au plafond de jalons" >&2
+      echo "                                      en chantier, 6=devant un jalon ancré — rien créé ; #1013, #1517)" >&2
+      echo "  milestones-chantier [rail]         (jalons en chantier du rail contre le plafond, et l'ancre — #1517)" >&2
+      echo "  milestone-ancre <titre> [oui|non]  (lit ou pose la ligne « ancre: oui » d'un jalon — idempotent, #1517)" >&2
+      echo "  issue-milestone <iid> <titre>      (déplace un ticket vers un jalon ouvert ; 4=jalon fermé — #1517)" >&2
       echo "  prio-pose <iid> <haute|moyenne|basse>  (remplace le prio:: d'un ticket — idempotent, #1013)" >&2
       echo "  slug <titre> | branch-prefix <type> | host   (hôte de la forge, déduit du remote)" >&2
       echo "  Sous-tickets (découpage parent/lots, docs/10 §5.1) :" >&2

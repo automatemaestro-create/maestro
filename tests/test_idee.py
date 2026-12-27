@@ -355,3 +355,259 @@ def test_docs_claude_md_et_l_usage_nomment_les_verbes() -> None:
         assert verbe in docs and verbe in claude, verbe
         assert f'echo "  {verbe} ' in usage, f"`{verbe}` absent de l'usage de lib.sh"
     assert "`/idee` ⊇ `/ticket-create`" in docs, "le chaînage est déclaré en docs/10 §7.1"
+
+
+# =================================================================================================
+# Deux règles de la file produit (#1517, docs/48 §0 points 3 et 5) : au plus quatre jalons en
+# chantier, et rien ne passe devant un jalon ancré — sans arbitrage écrit.
+# =================================================================================================
+
+ANCRE = "Phase 9 — Poste de travail : distribution"
+
+
+def chantiers(n: int, debut: int = 40) -> list[dict]:
+    """`n` jalons produit en chantier — ouverts, au moins un ticket ouvert —, échus avant l'ancre."""
+    return [
+        jalon(f"Chantier {i}", "", ouverts=2, fermes=1, numero=debut + i, echeance=f"2028-01-1{i}")
+        for i in range(n)
+    ]
+
+
+def ancre(echeance: str = "2028-02-01", description: str = "ancre: oui\nCadrage.") -> dict:
+    return jalon(ANCRE, description, ouverts=2, fermes=21, numero=27, echeance=echeance)
+
+
+def ecritures_de_jalons(depot: Depot) -> list[str]:
+    return [ligne for ligne in ecritures(depot) if "/milestones" in ligne]
+
+
+def test_un_jalon_produit_ne_s_ouvre_pas_au_dela_de_quatre_en_chantier(depot: Depot) -> None:
+    depot.pose_etat(jalons=chantiers(4))
+    refus = depot.lib("milestone-cree", "Un cinquième", "2028-03-01")
+    assert refus.returncode == 5, refus.stderr
+    assert "déjà 4 jalons en chantier (plafond 4)" in refus.stderr
+    assert '--arbitre "<raison>"' in refus.stderr, "le geste d'après est nommé"
+    assert not ecritures(depot), "rien n'est créé"
+
+
+def test_ce_qui_n_est_pas_en_chantier_ne_compte_pas(depot: Depot) -> None:
+    """Soldé non fermé, vide, fermé et outillage : aucun n'occupe la place d'un chantier produit."""
+    depot.pose_etat(jalons=[
+        *chantiers(3),
+        jalon("Soldé non fermé", "", ouverts=0, fermes=9, numero=60, echeance="2028-01-20"),
+        jalon("Vide", "", numero=61, echeance="2028-01-21"),
+        jalon("Fermé", "", ouverts=3, numero=62, etat="closed", echeance="2028-01-22"),
+        jalon("Forge", "rail: outillage", ouverts=5, numero=63, echeance="2028-01-23"),
+    ])
+    cree = depot.lib("milestone-cree", "Le quatrième", "2028-03-01")
+    assert cree.returncode == 0, cree.stderr
+    assert "Arbitrages" not in jalon_du_double(depot, "Le quatrième")["description"]
+
+
+def test_le_rail_d_outillage_n_a_pas_de_plafond(depot: Depot) -> None:
+    depot.pose_etat(jalons=[
+        jalon(f"Forge {i}", "rail: outillage", ouverts=1, numero=70 + i) for i in range(6)
+    ])
+    cree = depot.lib("milestone-cree", "Forge 6", "2028-03-01", "outillage")
+    assert cree.returncode == 0, cree.stderr
+
+
+def test_l_arbitrage_ouvre_le_jalon_et_s_ecrit_dans_sa_description(depot: Depot) -> None:
+    depot.pose_etat(jalons=chantiers(4))
+    cree = depot.lib(
+        "milestone-cree", "Un cinquième", "2028-03-01", "--arbitre", "la personne l'a décidé le 27/12"
+    )
+    assert cree.returncode == 0, cree.stderr
+    assert "arbitrage consigné" in cree.stdout
+    neuf = jalon_du_double(depot, "Un cinquième")
+    assert neuf["due_on"] == "2028-03-01T00:00:00Z"
+    description = neuf["description"]
+    assert description.startswith("## Arbitrages\n\n- ")
+    assert "créé au 2028-03-01 : ouvert alors que le rail produit compte déjà 4 jalons" in description
+    assert description.rstrip().endswith("Arbitrage : la personne l'a décidé le 27/12")
+
+
+def test_l_arbitrage_d_un_jalon_d_outillage_garde_le_rail_en_tete(depot: Depot) -> None:
+    depot.pose_etat(jalons=[
+        jalon(ANCRE, "ancre: oui\nrail: outillage", ouverts=1, numero=27, echeance="2028-02-01"),
+    ])
+    cree = depot.lib("milestone-cree", "Forge v3", "2028-01-15", "outillage", "--arbitre", "urgent")
+    assert cree.returncode == 0, cree.stderr
+    description = jalon_du_double(depot, "Forge v3")["description"]
+    assert description.startswith("rail: outillage\n\n## Arbitrages\n")
+
+
+@pytest.mark.parametrize("raison", ["", "   ", "\n"])
+def test_un_arbitrage_sans_raison_est_refuse_avant_la_forge(depot: Depot, raison: str) -> None:
+    for arguments in (
+        ("milestone-cree", "Neuf", "2028-03-01", "--arbitre", raison),
+        ("milestone-echeance", JALON, "2028-03-01", "--arbitre", raison),
+    ):
+        refus = depot.lib(*arguments)
+        assert refus.returncode == 2, (arguments, refus.stderr)
+    assert not depot.appels()
+
+
+def test_un_jalon_ne_nait_pas_devant_un_jalon_ancre(depot: Depot) -> None:
+    depot.pose_etat(jalons=[ancre()])
+    refus = depot.lib("milestone-cree", "Devant", "2028-01-15")
+    assert refus.returncode == 6, refus.stderr
+    assert f"passe devant le jalon ancré « {ANCRE} » (2028-02-01)" in refus.stderr
+    assert not ecritures(depot)
+    assert depot.lib("milestone-cree", "Derrière", "2028-02-02").returncode == 0
+
+
+def test_a_echeance_egale_le_doute_ne_passe_pas(depot: Depot) -> None:
+    """À échéance égale, l'ordre de GitHub n'est pas garanti : « devant » est possible."""
+    depot.pose_etat(jalons=[ancre()])
+    assert depot.lib("milestone-cree", "Même jour", "2028-02-01").returncode == 6
+
+
+def test_le_plafond_l_emporte_quand_les_deux_regles_sont_franchies(depot: Depot) -> None:
+    depot.pose_etat(jalons=[*chantiers(4), ancre()])
+    refus = depot.lib("milestone-cree", "Les deux", "2028-01-25")
+    assert refus.returncode == 5
+    assert "plafond 4" in refus.stderr and "jalon ancré" in refus.stderr, "les deux sont dites"
+
+
+def test_deplacer_un_jalon_devant_l_ancre_est_refuse_sans_arbitrage(depot: Depot) -> None:
+    depot.pose_etat(jalons=[ancre(), jalon(JALON, "", ouverts=3, numero=21, echeance="2028-02-10")])
+    refus = depot.lib("milestone-echeance", JALON, "2028-01-20")
+    assert refus.returncode == 6, refus.stderr
+    assert f"« {JALON} » passe devant le jalon ancré « {ANCRE} »" in refus.stderr
+    assert not ecritures(depot)
+    assert jalon_du_double(depot, JALON)["due_on"] == "2028-02-10T00:00:00Z"
+
+
+def test_l_arbitrage_s_ecrit_avant_l_echeance(depot: Depot) -> None:
+    """La raison d'abord : un déplacement sans sa raison écrite est ce que la règle interdit."""
+    depot.pose_etat(jalons=[ancre(), jalon(JALON, "Cadrage.", ouverts=3, numero=21, echeance="2028-02-10")])
+    pose = depot.lib("milestone-echeance", JALON, "2028-01-20", "--arbitre", "bloque la Phase 9")
+    assert pose.returncode == 0, pose.stderr
+    raison, echeance = ecritures_de_jalons(depot)
+    assert "description=" in raison and "due_on" not in raison
+    assert "due_on=2028-01-20T00:00:00Z" in echeance
+    description = jalon_du_double(depot, JALON)["description"]
+    assert description.startswith("Cadrage.\n\n## Arbitrages\n"), "le cadrage est préservé"
+    assert "échéance 2028-02-10 → 2028-01-20 : passe devant le jalon ancré" in description
+    assert description.rstrip().endswith("Arbitrage : bloque la Phase 9")
+
+
+def test_un_jalon_deja_devant_l_ancre_s_y_deplace_librement(depot: Depot) -> None:
+    depot.pose_etat(jalons=[ancre(), jalon(JALON, "", ouverts=3, numero=21, echeance="2028-01-20")])
+    pose = depot.lib("milestone-echeance", JALON, "2028-01-10")
+    assert pose.returncode == 0, pose.stderr
+    assert len(ecritures_de_jalons(depot)) == 1, "l'échéance seule, aucun arbitrage"
+
+
+def test_reculer_l_ancre_fait_passer_les_autres_devant_et_se_refuse(depot: Depot) -> None:
+    """Les quatre reculs de la Phase 9 : c'est l'ancre qui bouge, et d'autres passent devant elle."""
+    depot.pose_etat(jalons=[ancre(), jalon(JALON, "", ouverts=3, numero=21, echeance="2028-02-10")])
+    refus = depot.lib("milestone-echeance", ANCRE, "2028-03-01")
+    assert refus.returncode == 6, refus.stderr
+    assert f"fait passer « {JALON} » devant le jalon ancré « {ANCRE} » (2028-03-01)" in refus.stderr
+    assert depot.lib("milestone-echeance", ANCRE, "2028-01-25").returncode == 0, "l'avancer est libre"
+
+
+def test_une_ancre_ne_vaut_que_dans_son_rail(depot: Depot) -> None:
+    depot.pose_etat(jalons=[
+        jalon("Forge ancrée", "rail: outillage\nancre: oui", ouverts=1, numero=17, echeance="2028-02-01"),
+        jalon(JALON, "", ouverts=3, numero=21, echeance="2028-02-10"),
+    ])
+    assert depot.lib("milestone-echeance", JALON, "2028-01-20").returncode == 0
+
+
+def test_une_description_qui_cite_la_regle_n_ancre_pas(depot: Depot) -> None:
+    depot.pose_etat(jalons=[
+        jalon(ANCRE, "On écrit « ancre: oui » pour ancrer.", ouverts=1, numero=27, echeance="2028-02-01"),
+    ])
+    assert depot.lib("milestone-ancre", ANCRE).stdout == "non\n"
+    assert depot.lib("milestone-cree", "Devant", "2028-01-15").returncode == 0
+
+
+def test_l_ancre_se_lit_se_pose_et_se_retire_en_preservant_la_description(depot: Depot) -> None:
+    depot.pose_etat(jalons=[jalon(ANCRE, "Cadrage.", ouverts=1, numero=27, echeance="2028-02-01")])
+    assert depot.lib("milestone-ancre", ANCRE).stdout == "non\n"
+    pose = depot.lib("milestone-ancre", ANCRE, "oui")
+    assert pose.returncode == 0, pose.stderr
+    assert jalon_du_double(depot, ANCRE)["description"] == "ancre: oui\nCadrage."
+    assert depot.lib("milestone-ancre", ANCRE).stdout == "oui\n"
+    rejoue = depot.lib("milestone-ancre", ANCRE, "oui")
+    assert "déjà" in rejoue.stdout and len(ecritures_de_jalons(depot)) == 1
+    assert depot.lib("milestone-ancre", ANCRE, "non").returncode == 0
+    assert jalon_du_double(depot, ANCRE)["description"] == "Cadrage."
+    assert depot.lib("milestone-ancre", ANCRE, "peut-être").returncode == 2
+
+
+def test_la_file_dit_son_compte_son_plafond_et_son_ancre(depot: Depot) -> None:
+    depot.pose_etat(jalons=[
+        ancre(),
+        *chantiers(4),
+        jalon("Soldé non fermé", "", ouverts=0, fermes=9, numero=60, echeance="2028-01-20"),
+        jalon("Forge", "rail: outillage", ouverts=5, numero=63, echeance="2028-01-23"),
+    ])
+    file_ = depot.lib("milestones-chantier")
+    assert file_.returncode == 0, file_.stderr
+    lignes = file_.stdout.splitlines()
+    assert lignes[0].startswith("# rail produit : 5 jalon(s) en chantier, plafond 4 — un jalon neuf")
+    assert lignes[1].startswith(f"# ancre : {ANCRE} (2028-02-01)")
+    assert lignes[2] == "# titre\techeance\touverts\ttotal\tancre"
+    titres = [ligne.split("\t")[0] for ligne in lignes[3:]]
+    assert titres == [f"Chantier {i}" for i in range(4)] + [ANCRE], "dans l'ordre de la file"
+    assert lignes[-1] == f"{ANCRE}\t2028-02-01\t2\t23\toui"
+
+    outillage = depot.lib("milestones-chantier", "outillage").stdout.splitlines()
+    assert outillage[0] == "# rail outillage : 1 jalon(s) en chantier, sans plafond."
+    assert outillage[1] == "# ancre : aucune sur ce rail."
+    assert depot.lib("milestones-chantier", "moteur").returncode == 2
+
+
+def test_la_file_sous_le_plafond_dit_la_place_qui_reste(depot: Depot) -> None:
+    depot.pose_etat(jalons=chantiers(1))
+    premiere = depot.lib("milestones-chantier").stdout.splitlines()[0]
+    assert premiere == "# rail produit : 1 jalon(s) en chantier, plafond 4 — place pour 3 de plus."
+
+
+# ─── issue-milestone — déplacer un ticket de jalon ───────────────────────────────────────────────
+
+
+def test_un_ticket_change_de_jalon_par_son_titre(file: Depot) -> None:
+    pose_ticket(file, "type::feature")
+    file.pose_etat(jalons=[jalon(JALON, "", ouverts=3, numero=21, echeance="2027-11-09")])
+    deplace = file.lib("issue-milestone", "7", JALON)
+    assert deplace.returncode == 0, deplace.stderr
+    assert deplace.stdout == f"ticket #7 : jalon « Phase 4 — Control Tower UX » → « {JALON} ».\n"
+    (ecriture,) = ecritures(file)
+    assert "--method\tPATCH" in ecriture and "issues/7" in ecriture and "milestone=21" in ecriture
+
+
+def test_un_ticket_deja_dans_le_jalon_n_ecrit_rien(file: Depot) -> None:
+    pose_ticket(file, "type::feature")
+    file.pose_etat(jalons=[jalon("Phase 4 — Control Tower UX", "", ouverts=3, numero=4)])
+    rejoue = file.lib("issue-milestone", "7", "Phase 4 — Control Tower UX")
+    assert rejoue.returncode == 0 and "déjà" in rejoue.stdout
+    assert not ecritures(file)
+
+
+def test_un_jalon_ferme_ou_inconnu_ne_recoit_rien(file: Depot) -> None:
+    pose_ticket(file, "type::feature")
+    file.pose_etat(jalons=[jalon("Bouclé", "", fermes=9, numero=9, etat="closed")])
+    assert file.lib("issue-milestone", "7", "Bouclé").returncode == 4
+    assert file.lib("issue-milestone", "7", "Phase 42").returncode == 1
+    assert not ecritures(file)
+
+
+@pytest.mark.parametrize("arguments", [("7",), ("sept", JALON), ()])
+def test_issue_milestone_refuse_avant_la_forge(depot: Depot, arguments: tuple[str, ...]) -> None:
+    assert depot.lib("issue-milestone", *arguments).returncode == 2
+    assert not depot.appels()
+
+
+def test_le_double_rejoue_le_programme_de_la_file() -> None:
+    """Comme la fiche : le double refait la file en Python, ce contrôle épingle le programme."""
+    texte = LIB.read_text(encoding="utf-8")
+    assert (
+        "GL_MS_FILE_JQ='.[] | \"\\(.title)\\t\\((.due_on // \"-\")[0:10])\\t\\(.open_issues // 0)"
+        "\\t\\(.closed_issues // 0)\\t\\((.description // \"\") | @base64)\"'"
+    ) in texte, "le programme de la file a bougé — `jalons_rest` rejoue encore l'ancien"
+    assert 'milestones?state=open&per_page=100" --jq "$GL_MS_FILE_JQ"' in texte
