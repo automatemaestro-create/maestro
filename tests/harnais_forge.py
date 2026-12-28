@@ -45,6 +45,7 @@ l'importer la mettrait en collision avec le paramètre `depot` de chaque test au
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import shutil
@@ -475,10 +476,35 @@ def jalons_rest(chemin, meth, args):
     sortie(code=1)
 
 
+def fermes_rest(chemin, meth):
+    """Les tickets fermés, servis NATIVEMENT quand un test en décrit (`etat["fermes"]`, #1524).
+
+    Le double rejoue `GL_FERMES_JQ` : une PR est écartée, chaque ticket rend sa date de fermeture,
+    sa raison et la description de son jalon en base64 — l'API embarque le jalon dans le ticket.
+    `since` n'est PAS appliqué : il filtre sur la date de mise à jour, donc rend un sur-ensemble de
+    la fenêtre, et le verbe la tranche lui-même sur `closed_at`. Servir tout est le cas le plus
+    large qu'il doive tenir. `tests/test_idee.py` garde que le programme n'a pas bougé sans ce
+    double.
+    """
+    fermes = etat.get("fermes")
+    if fermes is None or meth or "/issues?" not in chemin or "state=closed" not in chemin:
+        return
+    lignes = []
+    for ticket in fermes:
+        if ticket.get("pull_request"):
+            continue
+        corps = base64.b64encode(ticket.get("jalon", "").encode("utf-8")).decode("ascii")
+        lignes.append("\t".join([
+            (ticket.get("closed_at") or "-")[:10], ticket.get("state_reason") or "-", corps,
+        ]))
+    sortie("".join(ligne + "\n" for ligne in lignes))
+
+
 if args[:1] == ["api"]:
     chemin = chemin_api(args)
     meth = methode(args)
     jalons_rest(chemin, meth, args)
+    fermes_rest(chemin, meth)
     # ÉCRITURE : `gh api -X <MÉTHODE>` ou `--method`. Le double rend le minimum que lib.sh lit —
     # un « number » —, sauf si une règle `ecritures` décrit autre chose (un refus, une URL précise).
     if meth in ("POST", "PATCH", "PUT", "DELETE"):
@@ -937,6 +963,26 @@ def jalon(
         "open_issues": ouverts,
         "closed_issues": fermes,
         "due_on": f"{echeance}T00:00:00Z" if echeance else None,
+    }
+
+
+def ferme(
+    il_y_a: int,
+    jalon_description: str = "",
+    raison: str | None = "completed",
+    pr: bool = False,
+) -> dict:
+    """Un ticket fermé il y a `il_y_a` jours, dans la forme que sert `fermes_rest` (#1524).
+
+    Le rail se lit sur la DESCRIPTION de son jalon (« rail: outillage »), comme le verbe la lit :
+    un ticket sans jalon se décrit par une description vide, et c'est du produit.
+    """
+    quand = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=il_y_a)
+    return {
+        "closed_at": quand.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "state_reason": raison,
+        "jalon": jalon_description,
+        "pull_request": pr,
     }
 
 

@@ -53,7 +53,7 @@ qu'« aucun run n'a tourné ». Si tu es relocalisé dans un worktree, saute l'�
    **pondère le plan** de l'étape 6 : ce qui relève de l'autre rail y descend d'un cran au lieu d'en
    disparaître. Dis en une ligne quel rail tu as privilégié, et qu'il n'a rien caché.
 
-2. **La forge — un seul passage, six lectures.** Joue-les dans cet ordre, une par une (une session
+2. **La forge — un seul passage, sept lectures.** Joue-les dans cet ordre, une par une (une session
    relocalisée refuse une boucle, #520) :
 
    ```
@@ -62,6 +62,7 @@ qu'« aucun run n'a tourné ». Si tu es relocalisé dans un worktree, saute l'�
    bash scripts/gitlab/lib.sh milestones
    bash scripts/gitlab/lib.sh milestones-a-boucler
    bash scripts/gitlab/lib.sh milestones-chantier
+   bash scripts/gitlab/lib.sh part-outillage
    bash scripts/gitlab/lib.sh reconcile-en-cours
    ```
 
@@ -87,6 +88,10 @@ qu'« aucun run n'a tourné ». Si tu es relocalisé dans un worktree, saute l'�
      puis ces jalons, dans l'ordre de la file. **Recopie les deux lignes d'en-tête** dans le compte
      rendu : un rail au plafond ou au-delà rend tout jalon neuf du plan **à décider**, jamais
      « maintenant ».
+   - **`part-outillage`** — une ligne : la part du rail outillage dans les tickets **livrés** sur
+     30 jours, contre son **plafond** de 15 % (#1524, docs/10 §3.4). **Recopie-la** à côté du
+     compte des jalons en chantier. Au-delà du plafond, tout ticket d'outillage du plan est **à
+     décider** : il ne naîtra que sur un arbitrage écrit.
    - **`reconcile-en-cours`** — recensement lisible des tickets « En cours » : **vivant** ·
      **orphelin** · **hors de portée**, puis le compte des trois. Un « hors de portée » n'est pas
      une anomalie (le ticket est travaillé sur une autre machine) ; un **orphelin** en est une.

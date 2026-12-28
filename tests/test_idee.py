@@ -26,6 +26,7 @@ from harnais_forge import (
     Depot,
     corps_ticket,
     ecritures,
+    ferme,
     jalon,
     monte_depot,
 )
@@ -639,3 +640,176 @@ def test_idee_et_etat_des_lieux_lisent_la_file_et_docs_10_la_dit() -> None:
     for verbe in ("milestones-chantier", "milestone-ancre", "issue-milestone", "--arbitre"):
         assert verbe in docs, verbe
         assert verbe in LIB.read_text(encoding="utf-8")
+
+
+# =================================================================================================
+# La part de l'outillage (#1524, docs/10 §3.4) : au-delà de 15 % des tickets livrés sur 30 jours, un
+# ticket du rail outillage ne naît que sur un arbitrage écrit, consigné dans le ticket.
+# =================================================================================================
+
+FORGE = "rail: outillage\nCadrage."
+
+
+def livres(outillage: int, produit: int) -> list[dict]:
+    """`outillage` + `produit` tickets livrés dans la fenêtre — un produit sur deux sans jalon."""
+    return [ferme(2 + i, FORGE) for i in range(outillage)] + [
+        ferme(3 + i, "" if i % 2 else "Cadrage produit.") for i in range(produit)
+    ]
+
+
+def poste(depot: Depot, fermes: list[dict]) -> None:
+    """Les jalons que `issue-create` résout, et les tickets fermés que la part compte."""
+    depot.pose_etat(
+        jalons=[
+            jalon(AUTRE, FORGE, ouverts=2, numero=17),
+            jalon(JALON, "", ouverts=3, numero=21, echeance="2027-11-09"),
+        ],
+        graphql=[{
+            "contient": ["milestones(first"],
+            "reponse": {"data": {"repository": {"milestones": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [{"number": 17, "title": AUTRE}, {"number": 21, "title": JALON}],
+            }}}},
+        }],
+        fermes=fermes,
+    )
+
+
+def cree(depot: Depot, tmp_path: Path, jalon_: str, *option: str):
+    corps = tmp_path / "corps.md"
+    corps.write_text("## Description\n\nRéparer la forge.\n", encoding="utf-8")
+    return depot.lib(
+        "issue-create", "Réparer la forge", str(corps), "type::infra", jalon_, *option
+    )
+
+
+def corps_cree(depot: Depot) -> str:
+    """Le corps du DERNIER ticket parti vers la forge (le journal résout `body=@fichier`)."""
+    creations = [ligne for ligne in ecritures(depot) if "repos/equipe-test/maestro/issues" in ligne]
+    ecriture = creations[-1]
+    (champ,) = [a for a in ecriture.split("\t") if a.startswith("body=")]
+    return champ.removeprefix("body=").replace("\\n", "\n")
+
+
+def test_la_part_compte_les_tickets_livres_de_la_fenetre_par_le_rail_de_leur_jalon(
+    depot: Depot,
+) -> None:
+    """Hors du compte : livré il y a 32 jours, abandonné, doublon, et une PR."""
+    poste(depot, [
+        *livres(2, 7),
+        ferme(32, FORGE),
+        ferme(4, FORGE, raison="not_planned"),
+        ferme(5, FORGE, raison="duplicate"),
+        ferme(6, FORGE, pr=True),
+    ])
+    part = depot.lib("part-outillage")
+    assert part.returncode == 0, part.stderr
+    assert part.stdout.startswith("# part de l'outillage depuis le ")
+    assert (
+        ": l'outillage fait 22 % des tickets livrés sur 30 jours (2 sur 9, plafond 15 %) — un "
+        "ticket d'outillage ne s'ouvre que sur arbitrage écrit (issue-create --arbitre).\n"
+    ) in part.stdout
+    assert not ecritures(depot), "une lecture"
+
+
+@pytest.mark.parametrize(("outillage", "produit", "pct"), [(1, 9, 10), (3, 17, 15), (0, 0, 0)])
+def test_au_plafond_ou_en_deca_la_part_le_dit_sans_rien_demander(
+    depot: Depot, outillage: int, produit: int, pct: int
+) -> None:
+    """« Au-delà » est strict : 3 sur 20 font 15 %, et 15 % ne dépasse pas 15 %."""
+    poste(depot, livres(outillage, produit))
+    part = depot.lib("part-outillage")
+    assert f"fait {pct} % des tickets livrés" in part.stdout
+    assert part.stdout.endswith("— sous le plafond.\n")
+
+
+def test_une_forge_muette_sur_la_part_est_nommee(depot: Depot) -> None:
+    muette = depot.lib("part-outillage")
+    assert muette.returncode == 1
+    assert "illisibles (forge muette)" in muette.stderr
+
+
+def test_au_dela_du_plafond_un_ticket_d_outillage_ne_nait_pas_sans_arbitrage(
+    depot: Depot, tmp_path: Path
+) -> None:
+    poste(depot, livres(2, 7))
+    refus = cree(depot, tmp_path, AUTRE)
+    assert refus.returncode == 5, refus.stderr
+    assert "est du rail outillage, et l'outillage fait 22 %" in refus.stderr
+    assert '--arbitre "<raison>", consignée dans le ticket' in refus.stderr
+    assert not ecritures(depot), "rien n'est créé"
+
+
+def test_l_arbitrage_cree_le_ticket_et_s_ecrit_dans_son_corps(
+    depot: Depot, tmp_path: Path
+) -> None:
+    poste(depot, livres(2, 7))
+    cree_ = cree(depot, tmp_path, AUTRE, "--arbitre", "le filet CI bloque\ntous les merges")
+    assert cree_.returncode == 0, cree_.stderr
+    assert cree_.stdout.strip() == "1", "l'iid est imprimé"
+    corps = corps_cree(depot)
+    assert corps.startswith("## Description\n\nRéparer la forge.\n")
+    assert "\n## Arbitrage\n\n- " in corps
+    assert (
+        " — ouvert alors que l'outillage fait 22 % des tickets livrés sur 30 jours (2 sur 9, "
+        "plafond 15 %). Arbitrage : le filet CI bloque tous les merges\n"
+    ) in corps
+
+
+def test_en_deca_du_plafond_ou_hors_du_rail_rien_ne_change(depot: Depot, tmp_path: Path) -> None:
+    """Rail produit au-delà du plafond, outillage au plafond : le corps part tel quel."""
+    poste(depot, livres(2, 7))
+    produit = cree(depot, tmp_path, JALON)
+    assert produit.returncode == 0, produit.stderr
+    assert "## Arbitrage" not in corps_cree(depot)
+
+    poste(depot, livres(3, 17))
+    outillage = cree(depot, tmp_path, AUTRE, "--arbitre", "par habitude")
+    assert outillage.returncode == 0, outillage.stderr
+    assert "aucun plafond franchi — l'arbitrage n'est pas écrit" in outillage.stderr
+    assert "## Arbitrage" not in corps_cree(depot)
+
+
+def test_une_part_illisible_ne_bloque_pas_la_creation_et_se_dit(
+    depot: Depot, tmp_path: Path
+) -> None:
+    poste(depot, livres(2, 7))
+    etat = json.loads(depot.etat_json.read_text(encoding="utf-8"))
+    del etat["fermes"]
+    depot.etat_json.write_text(json.dumps(etat, ensure_ascii=False), encoding="utf-8")
+    cree_ = cree(depot, tmp_path, AUTRE)
+    assert cree_.returncode == 0, cree_.stderr
+    assert "le plafond n'est pas jugé, le ticket est créé" in cree_.stderr
+
+
+@pytest.mark.parametrize("raison", ["", "  "])
+def test_un_arbitrage_sans_raison_ne_cree_rien(
+    depot: Depot, tmp_path: Path, raison: str
+) -> None:
+    assert cree(depot, tmp_path, AUTRE, "--arbitre", raison).returncode == 2
+    assert not depot.appels()
+
+
+def test_le_double_rejoue_le_programme_des_tickets_fermes() -> None:
+    """Le double refait la sélection en Python : ce contrôle épingle le programme qu'il rejoue."""
+    texte = LIB.read_text(encoding="utf-8")
+    assert (
+        "GL_FERMES_JQ='.[] | select(.pull_request == null) | \"\\((.closed_at // \"-\")[0:10])"
+        "\\t\\(.state_reason // \"-\")\\t\\((.milestone.description // \"\") | @base64)\"'"
+    ) in texte, "le programme des tickets fermés a bougé — `fermes_rest` rejoue encore l'ancien"
+    assert '--jq "$GL_FERMES_JQ"' in texte
+
+
+def test_etat_des_lieux_et_ticket_create_disent_la_part_et_docs_10_le_plafond() -> None:
+    """C1 et C2 de #1524 : la part se montre, le plafond se demande à la création, la doc le dit."""
+    commandes = RACINE / ".claude" / "commands"
+    etat_des_lieux = "\n".join(blocs_de_code(commandes / "etat-des-lieux.md"))
+    assert "bash scripts/gitlab/lib.sh part-outillage" in etat_des_lieux
+    ticket_create = commandes / "ticket-create.md"
+    assert "bash scripts/gitlab/lib.sh part-outillage" in "\n".join(blocs_de_code(ticket_create))
+    assert '--arbitre "<raison' in ticket_create.read_text(encoding="utf-8")
+    assert "15 %" in prose(ticket_create)
+    docs = prose(DOCS_10)
+    assert "#### La part de l'outillage : 15 % des tickets livrés sur 30 jours (#1524)" in docs
+    for verbe in ("part-outillage", "issue-create", "--arbitre"):
+        assert verbe in docs, verbe
