@@ -201,6 +201,20 @@ lieu d'inventer.
    ```
    Il imprime l'**iid** créé. Un jalon introuvable est **dit sur stderr** et le ticket naît sans
    jalon : relaie-le dans le résumé.
+
+   **Sur le rail outillage, le plafond d'abord** (#1524, docs/10 §3.4). Lis la part avant de créer,
+   et relaie sa ligne dans le résumé :
+   ```
+   bash scripts/gitlab/lib.sh part-outillage
+   ```
+   Au-delà de **15 %** des tickets livrés sur 30 jours, `issue-create` refuse un ticket dont le jalon
+   est d'outillage : code `5`, rien créé. C'est une **question à la personne**, jamais un arbitrage
+   que tu rends seul : pose-la (la part, et ce qui empêche ce ticket d'attendre), puis rejoue le même
+   appel suivi de `--arbitre "<raison de la personne>"`. La raison s'écrit dans le ticket créé.
+   **Une panne qui bloque réellement le travail passe, en le disant** :
+   `--arbitre "panne bloquante : <ce qui est bloqué>"`, et le résumé le dit. Sans répondant
+   (création enchaînée sans dialogue), seule la panne passe ; sinon le ticket ne naît pas, et le
+   résumé dit pourquoi. En deçà du plafond, rien ne change.
    **Aucun label d'état ici** : les six `workflow::*` ont été retirés par #365 (docs/10 §3), le
    cycle de vie vivant désormais dans le champ Status que l'étape suivante pose. Le ticket sort donc
    de cet appel **sans état** — c'est normal, et c'est pourquoi l'étape suivante n'est pas

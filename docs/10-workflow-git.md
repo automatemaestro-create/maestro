@@ -737,6 +737,32 @@ Un ticket change de jalon par `lib.sh issue-milestone <iid> "<titre>"` — le 20
 tickets ont dû l'être par `gh issue edit`. Le jalon se résout par son titre ; un jalon **fermé** est
 refusé (`4`), parce qu'y ranger un ticket ouvert le dé-solderait.
 
+#### La part de l'outillage : 15 % des tickets livrés sur 30 jours (#1524)
+
+Près d'un ticket sur quatre modifiait la forge (docs/40 §2.2), et le règlement grossissait plus vite
+que le produit. Le gel de septembre levé, la part est revenue d'elle-même à 24 %. La personne a
+plafonné l'outillage à **15 % des tickets livrés sur les 30 derniers jours** (`/idee` du
+2026-10-14). Comme pour la file produit, le mécanisme dit et la personne arbitre (§10) : la règle se
+dit **au moment de créer**, là où un gel s'arrête et une règle sans mécanisme s'oublie.
+
+- **La part.** `lib.sh part-outillage` la rend en une ligne : les tickets du rail outillage parmi
+  les tickets **livrés** (fermés `completed`) depuis 30 jours, en pourcentage, contre le plafond.
+  Un abandon ou un doublon ne livre rien, une PR n'est pas un ticket. Le rail se juge **au jalon du
+  ticket**, par la même règle que `milestone-rail`, jamais aux labels ; un ticket sans jalon est du
+  produit. Une seule lecture de la forge : l'API embarque le jalon dans le ticket.
+  `/etat-des-lieux` la recopie à côté du compte des jalons en chantier.
+- **Le plafond.** Au-delà de 15 % — strictement : 15 % ne dépasse pas 15 % —,
+  `lib.sh issue-create … "<jalon d'outillage>"` rend **`5`** et ne crée rien. Il passe avec
+  `--arbitre "<raison>"`, et la raison s'écrit, datée et avec la part du moment, dans une section
+  **`## Arbitrage`** du corps du ticket créé : elle vit avec le ticket qu'elle a laissé passer. En
+  deçà du plafond, ou sur le rail produit, rien ne change. Une part illisible ne bloque pas la
+  création : elle se dit. `/ticket-create` traite le `5` comme une **question à la personne** ; une
+  panne qui bloque réellement le travail passe, en le disant (`--arbitre "panne bloquante : …"`).
+
+Le plafond est une **décision**, comme la borne de concurrence (#626) : il ne se déplace que sur un
+arbitrage écrit (`MAESTRO_PART_OUTILLAGE_MAX` et `MAESTRO_PART_OUTILLAGE_JOURS` ne servent qu'aux
+tests et aux essais).
+
 ### 3.5 Socle Projects v2 — le champ Status qui porte le cycle de vie
 
 Le cycle de vie décrit en §3.1 est porté par six labels **parce que GitLab Free ne proposait rien

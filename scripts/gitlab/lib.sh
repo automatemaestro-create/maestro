@@ -1681,6 +1681,86 @@ gl_milestones_chantier() {
   printf '%s\n' "$file" | awk -F'\t' -v OFS='\t' '$1 != "" && $3 > 0 { print $1, $2, $3, $3 + $4, $6 }'
 }
 
+# --- La part de l'outillage dans le travail livré (#1524, docs/10 §3.4) ----------------------------
+# Près d'un ticket sur quatre modifiait la forge (docs/40 §2.2), et la part est revenue d'elle-même à
+# 24 % une fois le gel levé. Le plafond : `GL_PART_OUTILLAGE_MAX` % des tickets livrés sur les
+# `GL_PART_OUTILLAGE_JOURS` derniers jours. C'est une DÉCISION (`/idee` du 2026-10-14), comme la
+# borne de concurrence (#626) : elle ne se déplace pas en invoquant un chiffre.
+#
+#   · LIVRÉ = fermé « completed » dans la fenêtre. Un abandon ou un doublon ne livre rien, et une PR
+#     n'est pas un ticket.
+#   · LE RAIL SE JUGE AU JALON, par `gl_rail_de`, jamais aux labels (#617) : un ticket sans jalon est
+#     du produit, comme un jalon sans marqueur.
+#   · AU-DELÀ DU PLAFOND, `issue-create` refuse un ticket du rail outillage sans arbitrage écrit
+#     (code 5), et la raison s'écrit dans le ticket créé. En deçà, rien ne change. Le mécanisme dit,
+#     la personne arbitre (docs/10 §10).
+GL_PART_OUTILLAGE_MAX="${MAESTRO_PART_OUTILLAGE_MAX:-15}"
+GL_PART_OUTILLAGE_JOURS="${MAESTRO_PART_OUTILLAGE_JOURS:-30}"
+
+# Une ligne par ticket fermé : date de fermeture, raison, description de son jalon en base64. L'API
+# embarque le jalon dans le ticket, donc le rail vient dans le même aller. `since` filtre sur la date
+# de MISE À JOUR, plus large que la fermeture : la fenêtre se tranche ensuite sur `closed_at`. Le
+# programme vit dans une variable parce que le double de `tests/harnais_forge.py` le rejoue en
+# Python, et que `tests/test_idee.py` garde qu'il n'a pas bougé sans lui.
+GL_FERMES_JQ='.[] | select(.pull_request == null) | "\((.closed_at // "-")[0:10])\t\(.state_reason // "-")\t\((.milestone.description // "") | @base64)"'
+
+# gl_part_outillage_compte -> « outillage <TAB> livrés <TAB> depuis » : les tickets livrés depuis le
+# début de la fenêtre, et ceux du rail outillage parmi eux. Code 1 : forge muette.
+gl_part_outillage_compte() {
+  local depuis flux
+  depuis="$(date -u -d "$GL_PART_OUTILLAGE_JOURS days ago" +%F)" || return 1
+  flux="$(gh api --paginate \
+    "repos/$GL_GH_REPO/issues?state=closed&since=${depuis}T00:00:00Z&per_page=100" \
+    --jq "$GL_FERMES_JQ")" || return 1
+  # Un rail par JALON distinct, pas par ticket : soixante tickets tiennent dans trois jalons.
+  printf '%s\n' "$flux" \
+    | awk -F'\t' -v d="$depuis" '$1 >= d && $2 == "completed" { print "x" $3 }' \
+    | sort | uniq -c | {
+      outillage=0; livres=0
+      while read -r nombre corps; do
+        livres=$((livres + nombre))
+        if [ "$(gl_rail_de "$(printf '%s' "${corps#x}" | base64 -d 2>/dev/null)")" = outillage ]; then
+          outillage=$((outillage + nombre))
+        fi
+      done
+      printf '%s\t%s\t%s\n' "$outillage" "$livres" "$depuis"
+    }
+}
+
+# gl_part_depasse <outillage> <livrés> -> 0 si la part dépasse STRICTEMENT le plafond. Rien de livré
+# ne dépasse rien.
+gl_part_depasse() {
+  [ "$2" -gt 0 ] && [ $(($1 * 100)) -gt $((GL_PART_OUTILLAGE_MAX * $2)) ]
+}
+
+# gl_part_phrase <outillage> <livrés> -> la part en une phrase, arrondie au point : ce que lisent
+# `/etat-des-lieux`, le refus d'`issue-create` et l'arbitrage écrit dans le ticket.
+gl_part_phrase() {
+  local pct=0
+  [ "$2" -gt 0 ] && pct=$((($1 * 200 + $2) / ($2 * 2)))
+  printf "l'outillage fait %s %% des tickets livrés sur %s jours (%s sur %s, plafond %s %%)\n" \
+    "$pct" "$GL_PART_OUTILLAGE_JOURS" "$1" "$2" "$GL_PART_OUTILLAGE_MAX"
+}
+
+# gl_part_outillage -> la part de l'outillage dans le travail livré, en une ligne, pour `/etat-des-lieux`
+# et `/ticket-create`. Codes : 0 (dépassé ou non : c'est la ligne qui le dit) · 1 = forge muette.
+gl_part_outillage() {
+  local compte outillage livres depuis
+  gh_require || return 1
+  compte="$(gl_part_outillage_compte)" || {
+    echo "gl_part_outillage : les tickets fermés sont illisibles (forge muette)." >&2; return 1; }
+  IFS=$'\t' read -r outillage livres depuis <<EOF
+$compte
+EOF
+  if gl_part_depasse "$outillage" "$livres"; then
+    printf "# part de l'outillage depuis le %s : %s — un ticket d'outillage ne s'ouvre que sur arbitrage écrit (issue-create --arbitre).\n" \
+      "$depuis" "$(gl_part_phrase "$outillage" "$livres")"
+  else
+    printf "# part de l'outillage depuis le %s : %s — sous le plafond.\n" \
+      "$depuis" "$(gl_part_phrase "$outillage" "$livres")"
+  fi
+}
+
 # gl_milestone_ancre <titre-exact> [oui|non] -> LIT l'ancre d'un jalon (sans second argument :
 # « oui » ou « non ») ou la POSE, en ajoutant ou retirant la ligne « ancre: oui » de sa description.
 # Idempotent. Codes : 0 · 2 = usage · 1 = jalon inconnu ou échec côté forge. Même patron que
@@ -4727,12 +4807,50 @@ gl_issue_note() {
 # Windows avant qu'il atteigne `gh.exe` — #1415 est né « C:/Program Files/Git/idee présente… ». Par
 # ici, l'appel passe par l'enveloppe `gh` de ce fichier (voir son en-tête). Le corps voyage par
 # fichier (#233) ; ni assignation, ni état : `project-add` le pose dans la foulée.
+#
+# LE PLAFOND DE L'OUTILLAGE (#1524) : un ticket dont le jalon est du rail outillage, quand la part
+# de l'outillage dépasse le plafond, ne naît que sur `--arbitre "<raison>"`. Sans lui : code 5, rien
+# créé, la part nommée. Avec lui : une section « ## Arbitrage » datée s'ajoute au corps, et la raison
+# vit avec le ticket qu'elle a laissé passer. Une forge muette sur la part ne bloque pas : elle se dit.
 gl_issue_create() {
-  local titre="$1" fichier="$2" labels="${3:-}" jalon="${4:-}"
+  local titre fichier labels jalon brut compte outillage livres depuis corps rc
+  gl_arbitre_args "$@" || return 2
+  titre="${GL_ARGS_POS[0]:-}"; fichier="${GL_ARGS_POS[1]:-}"
+  labels="${GL_ARGS_POS[2]:-}"; jalon="${GL_ARGS_POS[3]:-}"
   if [ -z "$titre" ] || [ -z "$fichier" ]; then
-    echo "usage: gl_issue_create <titre> <fichier> [labels-csv] [jalon]" >&2; return 2
+    echo "usage: gl_issue_create <titre> <fichier> [labels-csv] [jalon] [--arbitre \"<raison>\"]" >&2; return 2
   fi
   if [ ! -f "$fichier" ]; then echo "fichier introuvable : $fichier" >&2; return 1; fi
+  # Le rail se lit sur la description du jalon, par la règle unique `gl_rail_de`. Un jalon introuvable
+  # n'a pas de rail : `gh_create_issue` le dit, et le ticket naît sans jalon.
+  brut="$( [ -n "$jalon" ] && gl_milestone_numero_desc "$jalon" 2>/dev/null)" || brut=""
+  case "$brut" in *$'\n'*) brut="${brut#*$'\n'}" ;; *) brut="" ;; esac
+  if [ -n "$jalon" ] && [ "$(gl_rail_de "$brut")" = outillage ]; then
+    if compte="$(gl_part_outillage_compte)"; then
+      IFS=$'\t' read -r outillage livres depuis <<EOF
+$compte
+EOF
+      if gl_part_depasse "$outillage" "$livres"; then
+        if [ -z "$GL_ARGS_ARBITRE_VU" ]; then
+          echo "gl_issue_create : « $titre » est du rail outillage, et $(gl_part_phrase "$outillage" "$livres") — docs/10 §3.4." >&2
+          echo "gl_issue_create : rien n'est créé. Le ticket s'ouvre sur un arbitrage écrit : --arbitre \"<raison>\", consignée dans le ticket." >&2
+          return 5
+        fi
+        # Le corps ne fait que passer : il part dans la forge, personne ne relit ce fichier.
+        corps="$(mktemp "${TMPDIR:-/tmp}/maestro-arbitrage.XXXXXX")" || return 1
+        { cat "$fichier"; printf '\n\n## Arbitrage\n\n- %s — ouvert alors que %s. Arbitrage : %s\n' \
+            "$(date +%F)" "$(gl_part_phrase "$outillage" "$livres")" "$GL_ARGS_ARBITRE"; } >"$corps"
+        gh_create_issue "$titre" "$corps" "$labels" "$jalon" ""; rc=$?
+        rm -f "$corps"
+        return "$rc"
+      fi
+    else
+      echo "gl_issue_create : la part de l'outillage est illisible (forge muette) — le plafond n'est pas jugé, le ticket est créé." >&2
+    fi
+  fi
+  if [ -n "$GL_ARGS_ARBITRE_VU" ]; then
+    echo "gl_issue_create : aucun plafond franchi — l'arbitrage n'est pas écrit." >&2
+  fi
   gh_create_issue "$titre" "$fichier" "$labels" "$jalon" ""
 }
 
@@ -10194,6 +10312,7 @@ if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
     milestone-echeance) gl_milestone_echeance "$@" ;;
     milestone-cree)     gl_milestone_cree "$@" ;;
     milestones-chantier) gl_milestones_chantier "$@" ;;
+    part-outillage)    gl_part_outillage "$@" ;;
     milestone-ancre)    gl_milestone_ancre "$@" ;;
     issue-milestone)    gl_issue_milestone "$@" ;;
     prio-pose)          gl_prio_pose "$@" ;;
@@ -10345,6 +10464,8 @@ if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
       echo "                                      et rail posés ; 4=titre déjà pris, 5=rail produit au plafond de jalons" >&2
       echo "                                      en chantier, 6=devant un jalon ancré — rien créé ; #1013, #1517)" >&2
       echo "  milestones-chantier [rail]         (jalons en chantier du rail contre le plafond, et l'ancre — #1517)" >&2
+      echo "  part-outillage                     (part du rail outillage dans les tickets livrés sur 30 jours, contre" >&2
+      echo "                                      son plafond de 15 % — #1524)" >&2
       echo "  milestone-ancre <titre> [oui|non]  (lit ou pose la ligne « ancre: oui » d'un jalon — idempotent, #1517)" >&2
       echo "  issue-milestone <iid> <titre>      (déplace un ticket vers un jalon ouvert ; 4=jalon fermé — #1517)" >&2
       echo "  prio-pose <iid> <haute|moyenne|basse>  (remplace le prio:: d'un ticket — idempotent, #1013)" >&2
@@ -10385,8 +10506,9 @@ if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
       echo "    create-mr <iid> <fichier> [branche]  (PR en Draft vers main, titre du ticket, description du fichier ;" >&2
       echo "                                         idempotent : met à jour la PR ouverte existante au lieu d'échouer)" >&2
       echo "    issue-note <iid> <fichier>          (poste le fichier en commentaire sur le ticket)" >&2
-      echo "    issue-create <titre> <fichier> [labels-csv] [jalon]" >&2
-      echo "                                        (crée le ticket, imprime son iid — sans état : project-add ensuite)" >&2
+      echo "    issue-create <titre> <fichier> [labels-csv] [jalon] [--arbitre \"<raison>\"]" >&2
+      echo "                                        (crée le ticket, imprime son iid — sans état : project-add ensuite ;" >&2
+      echo "                                        5=jalon outillage au-delà du plafond de part-outillage, rien créé — #1524)" >&2
       echo "    issue-title <iid>                   (titre du ticket, UTF-8 intact)" >&2
       echo "    issue-url <iid>                     (URL web du ticket)" >&2
       echo "  Reste à appliquer sous .claude/ — le résidu devient un TICKET (#610, chantier #608) :" >&2
